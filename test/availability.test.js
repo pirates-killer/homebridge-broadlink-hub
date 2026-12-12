@@ -85,5 +85,14 @@ describe('a locked or unreachable BroadLink', function () {
 
     await device._keepalive();               // the simulator answers: alive again
     expect(await read(sw)).to.equal(false);
+    expect(lines.filter((l) => /works again/.test(l)).length).to.equal(1);
+  });
+
+  it('says nothing while all is well', async () => {
+    await start({ locked: false });
+    await device.authenticate();
+    await read(sw);
+    await read(sw);
+    expect(lines.filter((l) => /works again|No Response/.test(l))).to.deep.equal([]);
   });
 });

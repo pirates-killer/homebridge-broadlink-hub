@@ -90,10 +90,11 @@ class HomebridgeAccessory {
     const device = this.config.isUnitTest && !this.host ? null : getDevice({ host: this.host });
     const why = device && typeof device.availability === 'function' ? device.availability() : null;
 
-    if (why !== this._unavailableWhy) {
+    const before = this._unavailableWhy || null;
+    if (why !== before) {
       this._unavailableWhy = why;
       if (why && this.logLevel <= 3) {this.log(`\x1b[33m[WARNING]\x1b[0m ${this.name}: "No Response" in the Home app, its BroadLink ${device.host.address} ${why}.`);}
-      if (!why && device && this.logLevel <= 2) {this.log(`\x1b[35m[INFO]\x1b[0m ${this.name}: its BroadLink works again.`);}
+      if (!why && before && device && this.logLevel <= 2) {this.log(`\x1b[35m[INFO]\x1b[0m ${this.name}: its BroadLink works again.`);}
     }
     return why;
   }
