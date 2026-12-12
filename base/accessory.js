@@ -1,4 +1,5 @@
 const persistentState = require('./helpers/persistentState');
+const { trackSends } = require('../helpers/sendTracking');
 let mqtt; // loaded on first use: only accessories with mqttURL need it
 
 const addSaveProxy = (name, target, saveFunc) => {
@@ -137,16 +138,46 @@ class HomebridgeAccessory {
       // Set toggle data if this is a toggle
       const data = value ? onData : offData;
 
-      if (setValuePromise) {
-        setValuePromise(data, previousValue);
-      } else if (data) {
-        this.performSetValueAction({ host, data, log, name });
-      }
+      // HomeKit gets its answer at once, as before. If the BroadLink then doesn't confirm the
+      // code(s), the tile goes back to what it showed, rather than showing a state the device
+      // never got.
+      trackSends(() => {
+        if (setValuePromise) {return setValuePromise(data, previousValue);}
+        if (data) {return this.performSetValueAction({ host, data, log, name });}
+      })
+        .then((sends) => this.afterSend(props, value, previousValue, sends))
+        .catch((err) => log(`\x1b[31m[ERROR]\x1b[0m ${name} set${capitalizedPropertyName}: ${err.message}`));
       callback(null);
     } catch (err) {
       if (this.logLevel <= 4) {log('setCharacteristicValue error:', err.message)}
       callback(err)
     }
+  }
+
+  /** A code of this action wasn't confirmed: show the previous value again. */
+  afterSend(props, value, previousValue, { sent, failed }) {
+    if (!failed) {return;}
+    const { propertyName, noRevert } = props;
+    const capitalizedPropertyName = propertyName.charAt(0).toUpperCase() + propertyName.slice(1);
+    const what = sent > 1 ? `${failed} of ${sent} codes were` : 'the code was';
+
+    const type = this.serviceManager.getCharacteristicTypeForName(propertyName);
+
+    // Never set before: go back to what the Home app showed (off / the lowest value).
+    if (previousValue === undefined && type) {
+      const { format, minValue } = this.serviceManager.getCharacteristic(type).props;
+      previousValue = format === 'bool' ? false : (minValue || 0);
+    }
+
+    // Changed again since, or nothing to go back to: just say so.
+    if (noRevert || previousValue === undefined || this.state[propertyName] !== value) {
+      if (this.logLevel <= 4) {this.log(`\x1b[33m[WARNING]\x1b[0m ${this.name} set${capitalizedPropertyName}: ${value}, but ${what} not confirmed by the BroadLink.`);}
+      return;
+    }
+
+    this.state[propertyName] = previousValue;
+    if (type) {this.serviceManager.updateCharacteristic(type, previousValue);}
+    if (this.logLevel <= 4) {this.log(`\x1b[33m[WARNING]\x1b[0m ${this.name} set${capitalizedPropertyName}: ${value} not done, ${what} not confirmed by the BroadLink. Showing ${previousValue} again.`);}
   }
 
   async getCharacteristicValue(props, callback) {

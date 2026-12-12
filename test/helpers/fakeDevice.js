@@ -43,6 +43,9 @@ class FakeDevice {
     if (!hexBufferData) {throw new Error('Missing HEX Data')}
 
     this.sentHexCodes.push(originalHexString)
+
+    // Tests set this to make the device not confirm codes (like a real RM that stops answering)
+    if (this.failSends) {return false;}
   }
 
   on (type, callback) {
