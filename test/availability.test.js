@@ -49,6 +49,7 @@ describe('a locked or unreachable BroadLink', function () {
 
   it('unlocked in the app: works again after the next login', async () => {
     await start({ locked: true });
+    await read(sw).catch(() => {});           // seen as "No Response" while locked
     sim.locked = false;
     await device.authenticate();
 
