@@ -30,6 +30,18 @@
 | `alwaysResetToDefaults` | `false` | Reset the speed to the default each time the fan turns off. |
 | auto on/off, ping | | Same as [switch](accessories/switch.md?id=options). |
 
+## The speed slider
+
+While you drag the speed slider, the Home app sends the speed several times, not only when you let
+go. The fan waits until the slider has been still for `speedSettle` seconds (0.8 by default) and
+then sends one code, the closest `fanSpeedNN` to where you stopped. Without this, a fan that
+ignores a code sent right after another would stay at the in-between speed and seem to be one step
+behind. Siri, scenes and automations send a single speed and take the same short wait. Turning the
+fan off while a speed is waiting cancels it.
+
+If your fan copes with codes close together and you want it to follow the slider live, set
+`"speedSettle": 0`.
+
 ## Example
 
 ```json
