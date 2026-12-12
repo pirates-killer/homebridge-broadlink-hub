@@ -27,7 +27,8 @@ const data = {
 const defaultConfig = {
   data,
   isUnitTest: true,
-  persistState: false
+  persistState: false,
+  speedSettle: 0
 };
 
 describe('fanAccessory', () => {
@@ -454,5 +455,39 @@ describe('fanAccessory', () => {
     // Check that no code was sent
     const sentHexCodeCount = device.getSentHexCodeCount();
     expect(sentHexCodeCount).to.equal(0);
+  });
+
+  // Home app slider: a speed while moving, then the final one, within a second
+  it('sends only the final speed when the slider settles', async () => {
+    const { device } = setup();
+    const config = { ...defaultConfig, host: device.host.address, speedSettle: 0.3 }
+
+    const fanAccessory = new Fan(null, config, 'FakeServiceManager')
+    fanAccessory.serviceManager.setCharacteristic(Characteristic.RotationSpeed, 9)
+    await delayForDuration(.1);
+    fanAccessory.serviceManager.setCharacteristic(Characteristic.RotationSpeed, 38)
+
+    await delayForDuration(.1);
+    expect(device.getSentHexCodeCount()).to.equal(0);
+
+    await delayForDuration(.4);
+    expect(device.hasSentCode('FANSPEED40')).to.equal(true);
+    expect(device.hasSentCode('FANSPEED10')).to.equal(false);
+    expect(device.getSentHexCodeCount()).to.equal(1);
+  });
+
+  it('drops a waiting speed when the fan is turned off', async () => {
+    const { device } = setup();
+    const config = { ...defaultConfig, host: device.host.address, speedSettle: 0.3 }
+
+    const fanAccessory = new Fan(null, config, 'FakeServiceManager')
+    fanAccessory.serviceManager.setCharacteristic(Characteristic.Active, true)
+    await delayForDuration(.1);
+    fanAccessory.serviceManager.setCharacteristic(Characteristic.RotationSpeed, 38)
+    fanAccessory.serviceManager.setCharacteristic(Characteristic.Active, false)
+
+    await delayForDuration(.5);
+    expect(device.hasSentCode('FANSPEED40')).to.equal(false);
+    expect(device.hasSentCode('OFF')).to.equal(true);
   });
 })

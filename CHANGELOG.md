@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.1.3] - 2026-12-12
+
+### Fixed
+- Fan speed one step behind the Home app. Moving the speed slider sends a speed while the slider
+  is still moving and then the final one, within a second, and both codes were sent. Many fans act
+  only on the first of two codes that close together, so the fan ended at the in-between speed
+  and caught up only on the next move. The fan now waits for the slider to settle (`speedSettle`,
+  default 0.8 s) and sends only the final speed; turning the fan off drops a waiting speed.
+
 ## [0.1.2] - 2026-12-02
 
 ### Changed
