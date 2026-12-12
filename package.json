@@ -50,7 +50,7 @@
     "homebridge": "^1.8.0 || ^2.0.0"
   },
   "scripts": {
-    "test": "mocha --exit --require test/known-legacy-failures.js \"test/**/*.test.js\"",
+    "test": "node scripts/known-options.js --check && mocha --exit --require test/known-legacy-failures.js \"test/**/*.test.js\"",
     "test:core": "mocha --exit test/protocol.test.js test/persistence.test.js",
     "test:e2e": "node test/e2e/hb2-smoke.js",
     "lint": "eslint .",

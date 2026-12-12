@@ -8,6 +8,7 @@ const Accessory = require('./accessories');
 const broadlink = require('./helpers/broadlink');
 const { discoverDevices } = require('./helpers/getDevice');
 const { createAccessory } = require('./helpers/accessoryCreator');
+const configCheck = require('./helpers/configCheck');
 
 const classTypes = {
   'air-conditioner': Accessory.AirCon,
@@ -49,6 +50,7 @@ const BroadlinkRMPlatform = class extends HomebridgePlatform {
 
     this.discoverBroadlinkDevices();
     this.showMessage();
+    this.reportUnknownOptions();
 
     if (!config.accessories) {config.accessories = []}
 
@@ -157,6 +159,26 @@ const BroadlinkRMPlatform = class extends HomebridgePlatform {
       // isRFSupported flags are only a fallback if it doesn't answer.
       broadlink.addManualHost({ address, mac, port: port || 80, isRM4, isRFSupported, options })
         .catch((err) => log(`\x1b[31m[ERROR]\x1b[0m Could not add host ${address}: ${err.message}`));
+    });
+  }
+
+  /** Misspelled or unknown options are ignored; say so once at startup. */
+  reportUnknownOptions () {
+    const { config, log } = this;
+    const warn = (where, unknown) => {
+      if (!unknown.length) {return;}
+      const list = unknown.map(configCheck.describe).join(', ');
+      log(`\x1b[33m[CONFIG WARNING]\x1b[0m ${where}: unknown option${unknown.length > 1 ? 's' : ''} ${list}, ignored.`);
+    };
+
+    warn('Platform', configCheck.unknownPlatformOptions(config));
+    (Array.isArray(config.hosts) ? config.hosts : []).forEach((host, i) => {
+      if (host && typeof host === 'object') {warn(`hosts #${i + 1}${host.address ? ` (${host.address})` : ''}`, configCheck.unknownHostOptions(host));}
+    });
+    (Array.isArray(config.accessories) ? config.accessories : []).forEach((accessory) => {
+      if (accessory && typeof accessory === 'object' && !accessory.disabled) {
+        warn(`"${accessory.name || accessory.type}"`, configCheck.unknownAccessoryOptions(accessory));
+      }
     });
   }
 
