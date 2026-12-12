@@ -1,8 +1,10 @@
 'use strict';
 
 const BroadlinkRMPlatform = require('./platform');
+const { setHap } = require('./helpers/hap');
 
 module.exports = (api) => {
+  setHap(api.hap);
   // Accessories reference these as globals (historical API of this plugin).
   global.Service = api.hap.Service;
   global.Characteristic = api.hap.Characteristic;

@@ -1,5 +1,6 @@
 const persistentState = require('./helpers/persistentState');
 const { trackSends } = require('../helpers/sendTracking');
+const { getDevice } = require('../helpers/getDevice');
 let mqtt; // loaded on first use: only accessories with mqttURL need it
 
 const addSaveProxy = (name, target, saveFunc) => {
@@ -63,6 +64,9 @@ class HomebridgeAccessory {
     Object.keys(config).forEach((key) => {
       const value = config[key];
 
+      // IR/RF codes are text by nature (an all-digit hex code is still a code)
+      if (key === 'data') {return;}
+
       if (value === 'true' || value === 'false') {
         throw new Error(`"${key}" must be ${value} without quotes, not "${value}"`);
       } else if (Array.isArray(value)) {
@@ -79,6 +83,19 @@ class HomebridgeAccessory {
         throw new Error(`"${key}" must be the number ${value} without quotes, not "${value}"`);
       }
     })
+  }
+
+  /** Why this accessory's BroadLink can't be used now (locked, not responding), or null. */
+  unavailableReason() {
+    const device = this.config.isUnitTest && !this.host ? null : getDevice({ host: this.host });
+    const why = device && typeof device.availability === 'function' ? device.availability() : null;
+
+    if (why !== this._unavailableWhy) {
+      this._unavailableWhy = why;
+      if (why && this.logLevel <= 3) {this.log(`\x1b[33m[WARNING]\x1b[0m ${this.name}: "No Response" in the Home app, its BroadLink ${device.host.address} ${why}.`);}
+      if (!why && device && this.logLevel <= 2) {this.log(`\x1b[35m[INFO]\x1b[0m ${this.name}: its BroadLink works again.`);}
+    }
+    return why;
   }
 
   identify(callback) {
