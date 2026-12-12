@@ -58,6 +58,27 @@ class HomebridgePlatform {
 
     await this.addAccessories(accessories);
 
+    // Old behaviour for the static platform: an accessory that can't be set up stops the plugin,
+    // so HomeKit isn't handed a bridge with that accessory missing (which would drop its rooms).
+    if (this.failedAccessories && this.failedAccessories.length) {
+      throw new Error(`${this.failedAccessories.length} accessory config error(s), see above`);
+    }
+
+    this.prepareAccessories(accessories);
+
+    // Check for no accessories
+    if (!config.accessories || config.accessories.length === 0) {
+      if (!disableLogs) {log(`No accessories have been added to the "${name}" platform config.`);}
+      return callback(accessories);
+    }
+
+    callback(accessories);
+  }
+
+  /** Shared by the static and dynamic platforms once the accessories are built. */
+  prepareAccessories (accessories) {
+    const { disableLogs } = this.config;
+
     // Disable logs if requested
     if (disableLogs !== undefined) {
       accessories.forEach((accessory) => {
@@ -67,18 +88,10 @@ class HomebridgePlatform {
       })
     }
 
-    // Check for no accessories
-    if (!config.accessories || config.accessories.length === 0) {
-      if (!disableLogs) {log(`No accessories have been added to the "${name}" platform config.`);}
-      return callback(accessories);
-    }
-
     // Let accessories know about one-another if they wish
     accessories.forEach((accessory) => {
       if (accessory.updateAccessories) {accessory.updateAccessories(accessories);}
     })
-
-    callback(accessories);
   }
 }
 

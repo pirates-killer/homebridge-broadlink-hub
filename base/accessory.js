@@ -63,9 +63,7 @@ class HomebridgeAccessory {
       const value = config[key];
 
       if (value === 'true' || value === 'false') {
-        log(`\x1b[31m[CONFIG ERROR]\x1b[0m ${name}Boolean values should look like this: \x1b[32m"${key}": ${value}\x1b[0m not this \x1b[31m"${key}": "${value}"\x1b[0m`);
-
-        process.exit(0);
+        throw new Error(`"${key}" must be ${value} without quotes, not "${value}"`);
       } else if (Array.isArray(value)) {
         value.forEach((item) => {
           this.checkConfig(item);
@@ -77,9 +75,7 @@ class HomebridgeAccessory {
         if (typeof value === 'string' && value.split('.').length - 1 > 1) {return;}
         if (typeof value === 'string' && !value.match(/^\d\.{0,1}\d*$/)) {return;}
 
-        log(`\x1b[31m[CONFIG ERROR]\x1b[0m ${name}Numeric values should look like this: \x1b[32m"${key}": ${value}\x1b[0m not this \x1b[31m"${key}": "${value}"\x1b[0m`);
-
-        process.exit(0);
+        throw new Error(`"${key}" must be the number ${value} without quotes, not "${value}"`);
       }
     })
   }
