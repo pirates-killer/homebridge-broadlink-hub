@@ -2,6 +2,27 @@
 
 All notable changes to this project are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-12
+
+### Added
+- **Cached accessories.** Homebridge now keeps the plugin's accessories in its cache, so HomeKit
+  can't forget one (with its room, scenes and automations) because a start went wrong. An
+  accessory with a config error stays and shows *No Response*; only one removed from the
+  config, or disabled, leaves HomeKit. The IDs are unchanged, so updating keeps everything.
+  Several `BroadlinkRM` blocks on one bridge stay uncached (Homebridge allows one per bridge;
+  use child bridges); `staticAccessories: true` turns it off.
+- **Unconfirmed codes.** If the BroadLink doesn't confirm a code, the tile goes back to what it
+  showed and the log says so, instead of showing a state the device never got.
+- ***No Response* while the BroadLink is locked or not responding**, with the reason in the log.
+  A device locked in the BroadLink app after startup is now recognised too, and unlocking it is
+  noticed at the next login.
+- **Unknown options** are listed at startup with the closest known name ("did you mean").
+
+### Fixed
+- A quoted `true` / `false` or number in an accessory's config stopped the whole Homebridge
+  process. It now fails that accessory only, with the reason.
+- An IR code made only of digits was taken for a quoted number (and stopped Homebridge).
+
 ## [0.1.3] - 2026-12-12
 
 ### Fixed
