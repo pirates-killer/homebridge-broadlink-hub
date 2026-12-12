@@ -29,6 +29,11 @@ class FanAccessory extends BroadlinkRMAccessory {
       config.stepSize = Math.floor(100 / config.speedSteps);
     }
 
+    // The Home app sends a speed while the slider is still moving and then the final one, within
+    // a second. Two codes sent back to back make many fans take only the first, so the fan ends
+    // one step behind what HomeKit shows. Wait for the slider to settle and send the final speed.
+    config.speedSettle = (config.speedSettle === undefined || isNaN(config.speedSettle) || config.speedSettle < 0) ? 0.8 : Number(config.speedSettle);
+
     if (config.alwaysResetToDefaults) {
       state.fanSpeed = (config.defaultFanSpeed !== undefined) ? config.defaultFanSpeed : 100;
 
@@ -155,6 +160,9 @@ class FanAccessory extends BroadlinkRMAccessory {
 
   async setSwitchState(hexData, previousValue) {
     const { config, state, serviceManager } = this;
+
+    // Turned off while a speed was waiting for the slider to settle: don't send it afterwards
+    if (!state.switchState) {this.cancelPendingSpeed();}
     if (!state.switchState) {
       this.lastFanSpeed = undefined;
     }
@@ -174,8 +182,29 @@ class FanAccessory extends BroadlinkRMAccessory {
     if (hexData) {await this.performSend(hexData);}
   }
 
+  cancelPendingSpeed() {
+    if (this.speedSettleTimer) {
+      clearTimeout(this.speedSettleTimer);
+      this.speedSettleTimer = null;
+    }
+  }
+
   async setFanSpeed(hexData) {
-    const { config, data, host, log, state, name, logLevel } = this;
+    const { config } = this;
+
+    this.cancelPendingSpeed();
+
+    if (!config.speedSettle) {return this.sendFanSpeed();}
+
+    this.speedSettleTimer = setTimeout(() => {
+      this.speedSettleTimer = null;
+      this.sendFanSpeed().catch((err) => this.log(`${this.name} setFanSpeed error: ${err.message}`));
+    }, config.speedSettle * 1000);
+  }
+
+  async sendFanSpeed() {
+    let hexData;
+    const { config, data, log, state, name, logLevel } = this;
 
     this.reset();
 

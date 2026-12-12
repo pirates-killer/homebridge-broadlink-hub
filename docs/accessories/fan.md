@@ -25,6 +25,7 @@
 | `speedSteps` | — | Number of speed levels. Sets `stepSize` to 100 / `speedSteps`, so the slider has exactly that many positions. |
 | `speedCycle` | `false` | For fans whose remote has one "speed" button that cycles through the levels: the plugin sends the `fanSpeed` code as many times as needed to reach the chosen level, wrapping around after the highest (needs `speedSteps`). |
 | `defaultSpeedStep` | — | Speed level (in `speedSteps`) to use when turned on. |
+| `speedSettle` | `0.8` | Seconds to wait for the speed slider to settle before sending. The Home app sends a speed while the slider is still moving and then the final one; sent back to back, many fans act only on the first. `0` sends every value at once (the old behaviour). |
 | `defaultFanSpeed` | `100` | Speed (percent) to restore with `alwaysResetToDefaults`. |
 | `alwaysResetToDefaults` | `false` | Reset the speed to the default each time the fan turns off. |
 | auto on/off, ping | | Same as [switch](accessories/switch.md?id=options). |
