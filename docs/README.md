@@ -7,33 +7,21 @@ Control your TV, air conditioner, fans, lights, blinds, garage door and anything
 ## Pick your path
 
 <div class="persona-grid">
-<div class="persona">
-
-### <span class="badge user">everyone</span> I just want it working
-
-Install, find your BroadLink, add your devices and teach them your remote's buttons. No JSON editing.
-
-[Start here →](guide/requirements.md)
-
-</div>
-<div class="persona">
-
-### <span class="badge adv">advanced</span> I want every option
-
-All platform, connection and accessory options with defaults, code sequences, several BroadLinks, MQTT sensors.
-
-[Configuration →](advanced/config.md)
-
-</div>
-<div class="persona">
-
-### <span class="badge dev">developer</span> I want to build on it
-
-How the plugin is put together, the BroadLink wire protocol, the standalone client library and the test rigs.
-
-[Architecture →](developer/architecture.md)
-
-</div>
+<a class="persona" href="#/guide/requirements">
+  <strong><span class="badge user">everyone</span> I just want it working</strong>
+  <p>Install, find your BroadLink, add your devices and teach them your remote's buttons. No JSON editing.</p>
+  <span class="go">Start here →</span>
+</a>
+<a class="persona" href="#/advanced/config">
+  <strong><span class="badge adv">advanced</span> I want every option</strong>
+  <p>All platform, connection and accessory options with defaults, code sequences, several BroadLinks, MQTT sensors.</p>
+  <span class="go">Configuration →</span>
+</a>
+<a class="persona" href="#/developer/architecture">
+  <strong><span class="badge dev">developer</span> I want to build on it</strong>
+  <p>How the plugin is put together, the BroadLink wire protocol, the standalone client library and the test rigs.</p>
+  <span class="go">Architecture →</span>
+</a>
 </div>
 
 ## What makes it different

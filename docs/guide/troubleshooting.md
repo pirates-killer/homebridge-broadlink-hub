@@ -36,6 +36,14 @@ Usually one of these:
 - The accessory has **Resend after reload** (`resendDataAfterReload`) on and Homebridge just restarted.
 - Two accessories (or two Homebridge instances) send the same code.
 
+## The fan's speed is one step behind
+
+You move the speed slider and the fan goes to the speed you had *before*. The Home app sends the
+speed while the slider moves and then the final one; some fans act only on the first of two codes
+that come close together. Since 0.1.3 the plugin waits for the slider to settle and sends only the
+final speed. If it still lags, raise `speedSettle` on the fan (for example to `1.2`); see
+[the speed slider](accessories/fan.md#the-speed-slider).
+
 ## Codes in a scene go missing
 
 When several codes are sent in a row, some devices miss one. BroadLink Hub already sends them one at a time and waits until each code has been fully transmitted (its airtime) before the next. If a device still needs a moment to process one code before it accepts the next, raise **Pause between codes** to 100–300 ms.

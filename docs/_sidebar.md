@@ -1,6 +1,6 @@
 - [Home](/)
 
-- Getting started <span class="badge user">everyone</span>
+- [Getting started](guide/requirements.md) <span class="badge user">everyone</span>
   - [Requirements](guide/requirements.md)
   - [Install](guide/install.md)
   - [First setup, step by step](guide/first-setup.md)
@@ -9,7 +9,7 @@
   - [Coming from homebridge-broadlink-rm](guide/migrating.md)
   - [Troubleshooting & FAQ](guide/troubleshooting.md)
 
-- Configuration <span class="badge adv">advanced</span>
+- [Configuration](advanced/config.md) <span class="badge adv">advanced</span>
   - [How the config is organised](advanced/config.md)
   - [Platform & connection options](advanced/platform.md)
   - [Options every accessory has](advanced/common-options.md)
@@ -18,7 +18,7 @@
   - [Temperature & humidity sources, MQTT](advanced/sensors.md)
   - [State from ping / ARP](advanced/ping.md)
 
-- Accessory reference <span class="badge adv">advanced</span>
+- [Accessory reference](accessories/README.md) <span class="badge adv">advanced</span>
   - [Overview](accessories/README.md)
   - [Switch](accessories/switch.md)
   - [Outlet](accessories/outlet.md)
@@ -36,7 +36,7 @@
   - [Multi-code & repeat switches](accessories/switch-multi.md)
   - [Learn switches](accessories/learn-code.md)
 
-- Developers <span class="badge dev">developer</span>
+- [Developers](developer/architecture.md) <span class="badge dev">developer</span>
   - [Architecture](developer/architecture.md)
   - [BroadLink protocol](developer/protocol.md)
   - [Using lib/broadlink](developer/library.md)
