@@ -28,6 +28,10 @@ For more detail set **Log detail → Debug** in the plugin settings, save and re
 2. Some devices need a code sent **twice** or **held**. Use a [repeat](advanced/codes.md?id=repeat-a-code) (`sendCount`).
 3. Toggle codes get out of sync when the original remote is used. Use separate on/off codes where possible.
 
+## A tile turns back by itself
+
+You tap, the tile changes and a moment later goes back. The BroadLink didn't confirm the code (the log says "not confirmed by the BroadLink"), so the plugin shows the previous state again rather than one the device never got. Check that the BroadLink is powered and on Wi-Fi, and see [connection options](advanced/platform.md?id=connection-options) for a slow network.
+
 ## The device reacts twice / turns back off
 
 Usually one of these:
@@ -64,7 +68,13 @@ When several codes are sent in a row, some devices miss one. BroadLink Hub alrea
 
 ## The Home app shows "No Response"
 
-- Homebridge itself is unreachable (check the Homebridge UI status), or the accessory threw an error (check the log).
+The log says why. Since 0.2.0 an accessory answers "No Response" when:
+
+- **Its BroadLink is not responding** (switched off, Wi-Fi trouble). It works again as soon as the device answers; the log says "its BroadLink works again".
+- **Its BroadLink is locked.** Turn off **Lock device** in the BroadLink app (device settings). The log says "is locked in the BroadLink app".
+- **Its config has an error.** The log line starting `[CONFIG ERROR]` names the accessory and the problem. The accessory is kept, with its room and automations, until you fix it.
+
+Otherwise Homebridge itself is unreachable (check the Homebridge UI status), or the accessory threw an error (check the log).
 - For TVs: they are separate accessories. Remove and re-add only if the TV's own pairing broke.
 
 ## The iPhone can't pair the bridge or a TV

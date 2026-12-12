@@ -62,7 +62,7 @@ class BroadlinkRMAccessory extends HomebridgeAccessory {
   }
 
   performSetValueAction ({ host, data, log, name, logLevel }) {
-    sendData({ host, hexData: data, log, name, logLevel });
+    return sendData({ host, hexData: data, log, name, logLevel });
   }
   
   reset () {
@@ -84,8 +84,10 @@ class BroadlinkRMAccessory extends HomebridgeAccessory {
     //Error catch
     if(data === undefined){return}
 
+    // Awaited so the action knows whether the BroadLink confirmed it (the device already
+    // queues codes, so this doesn't slow anything down).
     if (typeof data === 'string') {
-      sendData({ host, hexData: data, log, name, logLevel });
+      await sendData({ host, hexData: data, log, name, logLevel });
 
       return;
     }
@@ -115,7 +117,7 @@ class BroadlinkRMAccessory extends HomebridgeAccessory {
 
     // Itterate through each hex config in the array
     for (let index = 0; data && index < sendCount; index++) {
-      sendData({ host, hexData: data, log, name, logLevel });
+      await sendData({ host, hexData: data, log, name, logLevel });
 
       if (interval && index < sendCount - 1) {
         this.intervalTimeoutPromise = delayForDuration(interval);

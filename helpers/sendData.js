@@ -2,9 +2,10 @@
 
 const { getDevice } = require('./getDevice');
 const convertProntoCode = require('./convertProntoCode');
+const { noteSend } = require('./sendTracking');
 
 /** Send one IR/RF hex code. Resolves true if the device acknowledged it. */
-module.exports = async ({ host, hexData, log, name, logLevel }) => {
+const sendData = async ({ host, hexData, log, name, logLevel }) => {
   if (!hexData || typeof hexData !== 'string') {
     log(`\x1b[31m[ERROR]: \x1b[0m${name} sendData (HEX value is missing)`);
     return false;
@@ -37,4 +38,14 @@ module.exports = async ({ host, hexData, log, name, logLevel }) => {
   const ok = await device.sendData(Buffer.from(hexData, 'hex'), logLevel, hexData);
   if (logLevel <= 2) {log(`${name} sendHex (${device.host.address}; ${device.host.macAddress}) ${hexData}${ok === false ? ' [not acknowledged]' : ''}`);}
   return ok !== false;
+};
+
+module.exports = async (args) => {
+  let ok = false;
+  try {
+    ok = await sendData(args);
+  } finally {
+    noteSend(ok);
+  }
+  return ok;
 };

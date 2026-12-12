@@ -1,4 +1,6 @@
 const persistentState = require('./helpers/persistentState');
+const { trackSends } = require('../helpers/sendTracking');
+const { getDevice } = require('../helpers/getDevice');
 let mqtt; // loaded on first use: only accessories with mqttURL need it
 
 const addSaveProxy = (name, target, saveFunc) => {
@@ -62,10 +64,11 @@ class HomebridgeAccessory {
     Object.keys(config).forEach((key) => {
       const value = config[key];
 
-      if (value === 'true' || value === 'false') {
-        log(`\x1b[31m[CONFIG ERROR]\x1b[0m ${name}Boolean values should look like this: \x1b[32m"${key}": ${value}\x1b[0m not this \x1b[31m"${key}": "${value}"\x1b[0m`);
+      // IR/RF codes are text by nature (an all-digit hex code is still a code)
+      if (key === 'data') {return;}
 
-        process.exit(0);
+      if (value === 'true' || value === 'false') {
+        throw new Error(`"${key}" must be ${value} without quotes, not "${value}"`);
       } else if (Array.isArray(value)) {
         value.forEach((item) => {
           this.checkConfig(item);
@@ -77,11 +80,23 @@ class HomebridgeAccessory {
         if (typeof value === 'string' && value.split('.').length - 1 > 1) {return;}
         if (typeof value === 'string' && !value.match(/^\d\.{0,1}\d*$/)) {return;}
 
-        log(`\x1b[31m[CONFIG ERROR]\x1b[0m ${name}Numeric values should look like this: \x1b[32m"${key}": ${value}\x1b[0m not this \x1b[31m"${key}": "${value}"\x1b[0m`);
-
-        process.exit(0);
+        throw new Error(`"${key}" must be the number ${value} without quotes, not "${value}"`);
       }
     })
+  }
+
+  /** Why this accessory's BroadLink can't be used now (locked, not responding), or null. */
+  unavailableReason() {
+    const device = this.config.isUnitTest && !this.host ? null : getDevice({ host: this.host });
+    const why = device && typeof device.availability === 'function' ? device.availability() : null;
+
+    const before = this._unavailableWhy || null;
+    if (why !== before) {
+      this._unavailableWhy = why;
+      if (why && this.logLevel <= 3) {this.log(`\x1b[33m[WARNING]\x1b[0m ${this.name}: "No Response" in the Home app, its BroadLink ${device.host.address} ${why}.`);}
+      if (!why && before && device && this.logLevel <= 2) {this.log(`\x1b[35m[INFO]\x1b[0m ${this.name}: its BroadLink works again.`);}
+    }
+    return why;
   }
 
   identify(callback) {
@@ -141,16 +156,46 @@ class HomebridgeAccessory {
       // Set toggle data if this is a toggle
       const data = value ? onData : offData;
 
-      if (setValuePromise) {
-        setValuePromise(data, previousValue);
-      } else if (data) {
-        this.performSetValueAction({ host, data, log, name });
-      }
+      // HomeKit gets its answer at once, as before. If the BroadLink then doesn't confirm the
+      // code(s), the tile goes back to what it showed, rather than showing a state the device
+      // never got.
+      trackSends(() => {
+        if (setValuePromise) {return setValuePromise(data, previousValue);}
+        if (data) {return this.performSetValueAction({ host, data, log, name });}
+      })
+        .then((sends) => this.afterSend(props, value, previousValue, sends))
+        .catch((err) => log(`\x1b[31m[ERROR]\x1b[0m ${name} set${capitalizedPropertyName}: ${err.message}`));
       callback(null);
     } catch (err) {
       if (this.logLevel <= 4) {log('setCharacteristicValue error:', err.message)}
       callback(err)
     }
+  }
+
+  /** A code of this action wasn't confirmed: show the previous value again. */
+  afterSend(props, value, previousValue, { sent, failed }) {
+    if (!failed) {return;}
+    const { propertyName, noRevert } = props;
+    const capitalizedPropertyName = propertyName.charAt(0).toUpperCase() + propertyName.slice(1);
+    const what = sent > 1 ? `${failed} of ${sent} codes were` : 'the code was';
+
+    const type = this.serviceManager.getCharacteristicTypeForName(propertyName);
+
+    // Never set before: go back to what the Home app showed (off / the lowest value).
+    if (previousValue === undefined && type) {
+      const { format, minValue } = this.serviceManager.getCharacteristic(type).props;
+      previousValue = format === 'bool' ? false : (minValue || 0);
+    }
+
+    // Changed again since, or nothing to go back to: just say so.
+    if (noRevert || previousValue === undefined || this.state[propertyName] !== value) {
+      if (this.logLevel <= 4) {this.log(`\x1b[33m[WARNING]\x1b[0m ${this.name} set${capitalizedPropertyName}: ${value}, but ${what} not confirmed by the BroadLink.`);}
+      return;
+    }
+
+    this.state[propertyName] = previousValue;
+    if (type) {this.serviceManager.updateCharacteristic(type, previousValue);}
+    if (this.logLevel <= 4) {this.log(`\x1b[33m[WARNING]\x1b[0m ${this.name} set${capitalizedPropertyName}: ${value} not done, ${what} not confirmed by the BroadLink. Showing ${previousValue} again.`);}
   }
 
   async getCharacteristicValue(props, callback) {

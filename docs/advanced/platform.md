@@ -16,6 +16,21 @@
 | `deviceDiscoveryTimeout` | `60` | Seconds to keep broadcasting discovery when no `hosts` are set. A one-off subnet sweep also runs at startup. |
 | `timeout`, `retries`, `sendGap` | see [below](advanced/platform.md?id=connection-options) | Connection options for all devices. Each `hosts` entry can override them. |
 | `hideWelcomeMessage` | — | Accepted for compatibility; there is no banner any more. |
+| `staticAccessories` | `false` | Turn off [cached accessories](advanced/platform.md?id=cached-accessories) and rebuild the bridge on every start, as before 0.2.0. |
+
+## Cached accessories
+
+Since 0.2.0 Homebridge keeps the plugin's accessories in its cache. HomeKit keys rooms, scenes and automations on each accessory's ID, and with the cache an accessory can't disappear by accident:
+
+- An accessory with a config error stays in HomeKit and shows **No Response** until it is fixed; the log says what's wrong. Before, the whole plugin failed to start.
+- Only an accessory you remove from the config, or mark `"disabled": true`, is removed from HomeKit. Renaming an accessory still makes it a new one, as before.
+- The IDs are the ones the plugin always used, so updating keeps every room and automation.
+
+Homebridge allows the cache for only one `BroadlinkRM` block per bridge. With several blocks on the main bridge they all stay uncached, and the log suggests running each as a [child bridge](advanced/multiple-devices.md?id=running-as-a-child-bridge), which can use the cache.
+
+## Unknown options
+
+At startup the log lists options the plugin doesn't know, with the closest real one, for example `"Ceiling Fan": unknown option "speedSetle" (did you mean "speedSettle"?), ignored.` A misspelled option is otherwise silently ignored. Keys starting with `_` and `comment` / `notes` are fine for your own notes.
 
 ## hosts
 

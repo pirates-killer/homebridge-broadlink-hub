@@ -1,4 +1,5 @@
 const assert = require('assert')
+const { getHap } = require('./hap')
 
 class ServiceManager {
 
@@ -38,15 +39,17 @@ class ServiceManager {
     this.characteristics[name] = type
 
 
+    let handler;
     if (props) {
       props.propertyName = name
 
       assert('A value for `bind` is required if you are setting `props`')
-      this.getCharacteristic(type).on(getSet, method.bind(bind, props));
+      handler = method.bind(bind, props);
     } else {
-      const boundMethod = bind ? method.bind(bind) : method
-      this.getCharacteristic(type).on(getSet, boundMethod);
+      handler = bind ? method.bind(bind) : method
     }
+
+    this.getCharacteristic(type).on(getSet, this.guardAvailability(bind, handler));
   }
 
   addGetCharacteristic ({ name, type, method, bind, props }) {
@@ -60,6 +63,24 @@ class ServiceManager {
   addToggleCharacteristic ({ name, type, getMethod, setMethod, bind, props }) {
     this.addGetCharacteristic({ name, type, method: getMethod, bind, props }) 
     this.addSetCharacteristic({ name, type, method: setMethod, bind, props }) 
+  }
+
+  /**
+   * While the accessory's BroadLink is locked or not responding, reads and writes answer
+   * "No Response" instead of showing a state that may be wrong or accepting a tap that can't
+   * be sent.
+   */
+  guardAvailability (accessory, handler) {
+    if (!accessory || typeof accessory.unavailableReason !== 'function') {return handler;}
+
+    return (...args) => {
+      const why = accessory.unavailableReason();
+      if (!why) {return handler(...args);}
+
+      const callback = args.find((a) => typeof a === 'function');
+      const { HapStatusError, HAPStatus } = getHap();
+      if (callback) {callback(new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE));}
+    };
   }
 
   getCharacteristicTypeForName (name) {
