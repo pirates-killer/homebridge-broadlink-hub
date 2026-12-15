@@ -1,5 +1,7 @@
 'use strict';
 
+const { report } = require('./guard');
+
 // Reachability check for "pingIPAddress". Uses the system ping binary directly
 // (the old `ping` npm package did the same, with more overhead).
 const { execFile } = require('child_process');
@@ -16,7 +18,7 @@ const pingIPAddress = (ipAddress, interval, callback) => {
   const timer = setInterval(async () => {
     if (busy) {return;}
     busy = true;
-    try {callback(await probe(ipAddress));} finally {busy = false;}
+    try {callback(await probe(ipAddress));} catch (err) {report(null, `Ping check of ${ipAddress}`, err);} finally {busy = false;}
   }, interval * 1000);
   timer.unref();
   return timer;

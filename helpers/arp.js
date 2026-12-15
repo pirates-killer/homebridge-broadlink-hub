@@ -1,5 +1,7 @@
 'use strict';
 
+const { guard } = require('./guard');
+
 // "pingUseArp": treat a host as on when the kernel ARP table has a complete
 // entry for it. Reads /proc/net/arp on Linux, falls back to `arp -n`.
 const fs = require('fs');
@@ -20,7 +22,7 @@ const lookup = (ip) => new Promise((resolve) => {
 });
 
 const arpIPAddress = (ipAddress, interval, callback) => {
-  const timer = setInterval(async () => callback(await lookup(ipAddress)), interval * 1000);
+  const timer = setInterval(guard(null, `ARP check of ${ipAddress}`, async () => callback(await lookup(ipAddress))), interval * 1000);
   timer.unref();
   return timer;
 };

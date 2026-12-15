@@ -8,6 +8,7 @@ const ServiceManagerTypes = require('../helpers/serviceManagerTypes');
 const catchDelayCancelError = require('../helpers/catchDelayCancelError');
 const { getDevice } = require('../helpers/getDevice');
 const BroadlinkRMAccessory = require('./accessory');
+const { guard, settle } = require('../helpers/guard');
 
 class AirConAccessory extends BroadlinkRMAccessory {
 
@@ -143,7 +144,7 @@ class AirConAccessory extends BroadlinkRMAccessory {
 
     delayForDuration(0.2).then(() => {
       serviceManager.setCharacteristic(Characteristic.TargetHeatingCoolingState, value);
-    });
+    }).catch((err) => this.log(`\x1b[31m[ERROR]\x1b[0m ${this.name}: ${err.message}`));
   }
 
   updateServiceCurrentHeatingCoolingState (value) {
@@ -151,7 +152,7 @@ class AirConAccessory extends BroadlinkRMAccessory {
 
     delayForDuration(0.25).then(() => {
       serviceManager.setCharacteristic(Characteristic.CurrentHeatingCoolingState, value);
-    });
+    }).catch((err) => this.log(`\x1b[31m[ERROR]\x1b[0m ${this.name}: ${err.message}`));
   }
 
 
@@ -269,7 +270,7 @@ class AirConAccessory extends BroadlinkRMAccessory {
         this.sendTemperature(temperature, state.currentTemperature);
         serviceManager.updateCharacteristic(Characteristic.TargetTemperature,state.targetTemperature);
       };
-      if (modeCode) {delayForDuration(0.25).then(sendTemp);} else {sendTemp();}
+      if (modeCode) {settle(this.log, `${this.name} send temperature`, delayForDuration(0.25).then(sendTemp));} else {sendTemp();}
     }
 
     serviceManager.updateCharacteristic(Characteristic.CurrentHeatingCoolingState,state.currentHeatingCoolingState);
@@ -425,7 +426,7 @@ class AirConAccessory extends BroadlinkRMAccessory {
     }
 
     this.updateTemperatureUI();
-    if (!config.isUnitTest) {setInterval(()=>{this.getCurrentTemperature(this.updateTemperatureUI.bind(this))}, config.temperatureUpdateFrequency * 1000)}
+    if (!config.isUnitTest) {setInterval(guard(this.log, `${this.name} temperature update`, ()=>{this.getCurrentTemperature(this.updateTemperatureUI.bind(this))}), config.temperatureUpdateFrequency * 1000)}
   }
 
   onTemperature (temperature,humidity) {
@@ -521,7 +522,7 @@ class AirConAccessory extends BroadlinkRMAccessory {
 
     // RMs that return no sensor reading (no sensor, timeout): release the queued HomeKit
     // callbacks with the last known value instead of leaving them hanging.
-    Promise.resolve(device.checkTemperature()).then((r) => {if (r === null) {this.processQueuedTemperatureCallbacks(state.currentTemperature || 0);}});
+    settle(log, `${name} temperature read`, Promise.resolve(device.checkTemperature()).then((r) => {if (r === null) {this.processQueuedTemperatureCallbacks(state.currentTemperature || 0);}}));
     if (logLevel <1) {log(`\x1b[34m[DEBUG]\x1b[0m ${name} addTemperatureCallbackToQueue (requested temperature from device, waiting)`);}
   }
 

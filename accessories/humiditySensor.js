@@ -8,6 +8,7 @@ const ServiceManagerTypes = require('../helpers/serviceManagerTypes');
 const catchDelayCancelError = require('../helpers/catchDelayCancelError');
 const { getDevice } = require('../helpers/getDevice');
 const HumidifierAccessory = require('./humidifier-dehumidifier');
+const { guard, settle } = require('../helpers/guard');
 
 class HumiditySensorAccessory extends HumidifierAccessory {
 
@@ -49,7 +50,7 @@ class HumiditySensorAccessory extends HumidifierAccessory {
     device.checkHumidity();
 
     this.updateHumidityUI();
-    if (!config.isUnitTest) {setInterval(this.updateHumidityUI.bind(this), config.humidityUpdateFrequency * 1000)}
+    if (!config.isUnitTest) {setInterval(guard(this.log, `${this.name} humidity update`, this.updateHumidityUI.bind(this)), config.humidityUpdateFrequency * 1000)}
   }
 
   //Method inhertied but not required

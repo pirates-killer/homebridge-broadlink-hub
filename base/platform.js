@@ -9,7 +9,12 @@ class HomebridgePlatform {
     this.config = config;
     this.homebridge = homebridge;
 
-    const { homebridgeDirectory } = config;
+    // State is always kept inside Homebridge's storage folder; a different folder is only
+    // accepted from the unit tests (the old "homebridgeDirectory" option is ignored).
+    const homebridgeDirectory = config.isUnitTest ? config.homebridgeDirectory : undefined;
+    if (config.homebridgeDirectory && !config.isUnitTest && log) {
+      log('\x1b[33m[WARNING]\x1b[0m "homebridgeDirectory" is no longer supported and is ignored: state is kept in the Homebridge storage folder.');
+    }
 
     persistentState.init({ homebridge, homebridgeDirectory });
 

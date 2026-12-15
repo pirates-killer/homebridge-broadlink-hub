@@ -10,6 +10,7 @@ const { getDevice } = require('../helpers/getDevice');
 const BroadlinkRMAccessory = require('./accessory');
 
 const FanAccessory = require('./fan');
+const { guard, settle } = require('../helpers/guard');
 
 class HumidifierDehumidifierAccessory extends FanAccessory {
   
@@ -202,7 +203,7 @@ class HumidifierDehumidifierAccessory extends FanAccessory {
     device.checkHumidity();
 
     this.updateHumidityUI();
-    if (!config.isUnitTest && !config.noHumidity) {setInterval(()=>{this.getCurrentHumidity(this.updateHumidityUI.bind(this))}, config.humidityUpdateFrequency * 1000)}
+    if (!config.isUnitTest && !config.noHumidity) {setInterval(guard(this.log, `${this.name} humidity update`, ()=>{this.getCurrentHumidity(this.updateHumidityUI.bind(this))}), config.humidityUpdateFrequency * 1000)}
   }
 
   onHumidity (temperature,humidity) {
@@ -286,7 +287,7 @@ class HumidifierDehumidifierAccessory extends FanAccessory {
       return;
     }
 
-    Promise.resolve(device.checkHumidity()).then((r) => {if (r === null) {this.processQueuedHumidityCallbacks(state.currentHumidity || 0);}});
+    settle(log, `${name} humidity read`, Promise.resolve(device.checkHumidity()).then((r) => {if (r === null) {this.processQueuedHumidityCallbacks(state.currentHumidity || 0);}}));
     if (logLevel <1) {log(`\x1b[34m[DEBUG]\x1b[0m ${name} addHumidityCallbackToQueue (requested humidity from device, waiting)`);}
   }
   
