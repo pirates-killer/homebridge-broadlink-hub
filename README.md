@@ -1,4 +1,20 @@
-# BroadLink Hub for Homebridge
+<p align="center">
+  <img src="https://raw.githubusercontent.com/pirates-killer/homebridge-broadlink-hub/main/assets/icon-512.png" width="128" height="128" alt="BroadLink Hub logo">
+</p>
+
+<h1 align="center">BroadLink Hub for Homebridge</h1>
+
+<p align="center">Your TV, air conditioner, fans and lights in Apple Home, through a BroadLink RM remote.</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/homebridge-broadlink-hub"><img src="https://img.shields.io/npm/v/homebridge-broadlink-hub?label=npm&color=5b4fd6" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/homebridge-broadlink-hub"><img src="https://img.shields.io/npm/dt/homebridge-broadlink-hub?color=5b4fd6" alt="downloads"></a>
+  <a href="https://github.com/pirates-killer/homebridge-broadlink-hub/actions/workflows/build.yml"><img src="https://github.com/pirates-killer/homebridge-broadlink-hub/actions/workflows/build.yml/badge.svg" alt="build"></a>
+  <img src="https://img.shields.io/badge/homebridge-1.8%20%7C%202.x-491F59" alt="Homebridge 1.8 and 2.x">
+  <a href="https://github.com/pirates-killer/homebridge-broadlink-hub/blob/main/LICENSE"><img src="https://img.shields.io/github/license/pirates-killer/homebridge-broadlink-hub" alt="license"></a>
+</p>
+
+<p align="center"><b><a href="https://pirates-killer.github.io/homebridge-broadlink-hub/">Guide</a></b> · <a href="https://github.com/pirates-killer/homebridge-broadlink-hub/blob/main/CHANGELOG.md">Changelog</a> · <a href="https://github.com/pirates-killer/homebridge-broadlink-hub/issues">Report a problem</a></p>
 
 Control your TV, air conditioner, fans, lights, blinds and anything else with an IR or RF remote from the Apple Home app and Siri, through a BroadLink RM (RM mini 3, RM Pro, RM4 mini, RM4 Pro and relatives).
 

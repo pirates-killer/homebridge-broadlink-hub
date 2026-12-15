@@ -27,7 +27,8 @@
     "rf",
     "remote",
     "air conditioner",
-    "tv"
+    "tv",
+    "supports-hap"
   ],
   "main": "index.js",
   "files": [
