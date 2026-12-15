@@ -2,6 +2,9 @@
 
 All notable changes to this project are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-12-15
+- New logo, shown in the README, the docs and a header at the top of the settings page (version, guide, GitHub, report a problem). `supports-hap` keyword for the Homebridge UI.
+
 ## [0.2.0] - 2026-12-12
 
 ### Added
