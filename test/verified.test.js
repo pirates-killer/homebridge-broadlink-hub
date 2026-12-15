@@ -66,3 +66,23 @@ describe('verified: files stay in the Homebridge storage folder', () => {
     fs.rmSync(storage, { recursive: true, force: true });
   });
 });
+
+describe('Homebridge 2.5 transports', () => {
+  it('warns when HomeKit is switched off for the bridge', () => {
+    const Platform = require('../platform');
+    const lines = [];
+    const api = { isHapEnabled: () => false, on: () => {}, user: { configPath: () => '/nonexistent', storagePath: () => os.tmpdir() } };
+    new Platform((l) => lines.push(l), { isUnitTest: true, homebridgeDirectory: os.tmpdir() }, api);
+    assert.ok(lines.some((l) => l.includes('HomeKit (HAP) is switched off')));
+  });
+});
+
+describe('TV speaker', () => {
+  it('declares relative volume (IR can only step it up or down)', () => {
+    require('./helpers/setup');
+    const { TV } = require('../accessories');
+    const tv = new TV(() => {}, { name: 'Sound Bar', type: 'tv', isUnitTest: true, data: { on: 'A', off: 'B', volume: { up: 'C', down: 'D', mute: 'E' } } });
+    const speaker = tv.getServices().find((s) => s instanceof Service.TelevisionSpeaker);
+    assert.strictEqual(speaker.getCharacteristic(Characteristic.VolumeControlType).value, Characteristic.VolumeControlType.RELATIVE);
+  });
+});

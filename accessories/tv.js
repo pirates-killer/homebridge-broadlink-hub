@@ -343,9 +343,11 @@ class TVAccessory extends BroadlinkRMAccessory {
       Characteristic.Active,
       Characteristic.Active.ACTIVE
     );
+    // IR can only step the volume up or down; there is no level to report or set. RELATIVE
+    // tells HomeKit exactly that (the Remote's volume buttons), ABSOLUTE would promise a level.
     speakerService.setCharacteristic(
       Characteristic.VolumeControlType,
-      Characteristic.VolumeControlType.ABSOLUTE
+      Characteristic.VolumeControlType.RELATIVE
     );
 
     speakerService
