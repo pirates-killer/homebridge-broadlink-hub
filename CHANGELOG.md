@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-15
+
+### Fixed
+- TV speaker: tells HomeKit the volume can only be stepped up or down (the Remote's volume buttons), instead of promising a volume level IR can't report.
+
+### Added
+- Homebridge 2.5+: a clear warning when HomeKit is switched off for the bridge (Matter only), as the accessories would then not appear in the Home app.
+
 ## [0.3.0] - 2026-12-15
 
 Ready for Homebridge's *Verified* review: every current requirement is met.

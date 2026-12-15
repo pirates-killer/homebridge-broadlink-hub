@@ -60,6 +60,12 @@ const BroadlinkRMPlatform = class extends HomebridgePlatform {
       log('\x1b[33m[WARNING]\x1b[0m "staticAccessories" is no longer supported and is ignored: Homebridge always keeps the accessories in its cache now. Remove it from the config.');
     }
 
+    // Homebridge 2.5+: a bridge can run with HomeKit (HAP) switched off, Matter only. This plugin
+    // publishes HomeKit accessories, so they would not show up anywhere: say so.
+    if (api && typeof api.isHapEnabled === 'function' && api.isHapEnabled() === false && log) {
+      log('\x1b[33m[WARNING]\x1b[0m HomeKit (HAP) is switched off for this bridge, so its BroadLink accessories are not shown in the Home app. Turn HomeKit on in the bridge settings (Matter is not used by this plugin).');
+    }
+
     if (api && typeof api.on === 'function') {
       api.on('didFinishLaunching', () => {
         this.syncAccessories().catch((err) => {
