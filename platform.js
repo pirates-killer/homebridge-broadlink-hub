@@ -35,14 +35,47 @@ const classTypes = {
 }
 
 // Transport options accepted at platform level and per hosts entry.
-const CONNECTION_OPTIONS = ['timeout', 'retries', 'sendGap', 'adaptiveTimeout'];
+const { CONNECTION_OPTIONS, PLATFORM: PLATFORM_NAME, combineBlocks, mainBridgeBlocks } = require('./helpers/combineBlocks');
 
 let homebridgeRef
 
 const BroadlinkRMPlatform = class extends HomebridgePlatform {
 
-  constructor (log, config = {}) {
-    super(log, config, homebridgeRef);
+  /**
+   * Homebridge keeps the accessories in its cache ("dynamic platform"): they are restored before
+   * we run, we re-attach our services to them, and only an accessory removed from the config (or
+   * disabled) is removed from HomeKit. One that fails to set up is kept, showing "No Response".
+   * The IDs are "BroadlinkRM:<name>", the ones the plugin has always used, so rooms and
+   * automations carry over from any earlier version.
+   */
+  constructor (log, config = {}, api) {
+    api = api || homebridgeRef;
+    const adopted = adoptMainBridgeBlocks(config, api);
+    super(log, adopted.config, homebridgeRef || api);
+    this.api = api;
+    this.cachedAccessories = new Map();                 // UUID -> PlatformAccessory
+    this.reportAdopted(adopted);
+
+    if (config.staticAccessories !== undefined && log) {
+      log('\x1b[33m[WARNING]\x1b[0m "staticAccessories" is no longer supported and is ignored: Homebridge always keeps the accessories in its cache now. Remove it from the config.');
+    }
+
+    if (api && typeof api.on === 'function') {
+      api.on('didFinishLaunching', () => {
+        this.syncAccessories().catch((err) => {
+          log(`\x1b[31m[ERROR]\x1b[0m Setting up accessories failed: ${err.stack || err.message}. Your accessories stay in HomeKit; fix the cause and restart.`);
+          for (const accessory of this.cachedAccessories.values()) {this.markUnavailable(accessory);}
+        });
+      });
+    }
+  }
+
+  /** Explain, once, that several main-bridge blocks were combined (see adoptMainBridgeBlocks). */
+  reportAdopted ({ count, notes = [] }) {
+    if (!count) {return;}
+    const { log } = this;
+    log(`\x1b[33m[WARNING]\x1b[0m ${count} BroadLink platform blocks are on the main bridge. Homebridge runs only one, so this one runs the accessories and devices of all ${count}: nothing is lost, and Homebridge's "configured multiple times" error for the others can be ignored. To tidy up, open the BroadLink Hub settings page and press "Combine".`);
+    for (const note of notes) {log(`\x1b[35m[INFO]\x1b[0m Combining blocks: ${note}`);}
   }
 
   addAccessories (accessories) {
@@ -138,7 +171,8 @@ const BroadlinkRMPlatform = class extends HomebridgePlatform {
       return;
     }
 
-    discoverDevices(false, log, logLevel, undefined, deviceOptions);
+    // Combined legacy blocks (see adoptMainBridgeBlocks) where one found its device by discovery.
+    discoverDevices(Boolean(config._discover), log, logLevel, config.deviceDiscoveryTimeout, deviceOptions);
     if (logLevel <=2) {log(`\x1b[35m[INFO]\x1b[0m Automatic Broadlink RM device discovery has been disabled as the "hosts" option has been set.`)}
 
     assert(Array.isArray(hosts), `\x1b[31m[CONFIG ERROR] \x1b[33mhosts\x1b[0m should be an array of objects.`);
@@ -192,174 +226,126 @@ BroadlinkRMPlatform.setHomebridge = (homebridge) => {
   homebridgeRef = homebridge
 }
 
-// ---------------------------------------------------------------------------------------------
-// Cached accessories ("dynamic platform").
-//
-// With the classic static platform, Homebridge rebuilds the bridge from scratch on every start.
-// If the plugin ever starts without some accessory, HomeKit forgets it, with its room, scenes and
-// automations. Here Homebridge keeps our accessories in its cache: they are restored before we
-// run, we re-attach our services to them, and only an accessory removed from the config (or
-// disabled) is removed from HomeKit. One that fails to set up is kept, showing "No Response".
-//
-// The accessory IDs are the ones Homebridge gave the static platform ("BroadlinkRM:<name>"),
-// so switching keeps every room and automation. Homebridge allows only one cached-accessory
-// instance of a platform per bridge, so if several "BroadlinkRM" blocks share one bridge they
-// all stay static (each child bridge is its own process and can use the cache).
-
-const PLATFORM_NAME = 'BroadlinkRM';
-
-const isOurPlatform = (p) => p && typeof p.platform === 'string' &&
-  (p.platform === PLATFORM_NAME || p.platform.endsWith(`.${PLATFORM_NAME}`));
-
-/** Why this block must stay static, or null when it can use cached accessories. */
-const staticReason = (config, api) => {
-  if (!api || typeof api.registerPlatformAccessories !== 'function' || !api.platformAccessory) {return 'no Homebridge API';}
-  if (config.staticAccessories === true) {return '"staticAccessories" is set';}
-  if (config._bridge) {return null;}                    // a child bridge runs this block alone
+/**
+ * Homebridge runs one instance of the platform per bridge and refuses further blocks on the same
+ * bridge. Configs from before 0.3.0 may still have several blocks on the main bridge: the first
+ * one (the one Homebridge constructs) takes over the others' accessories and devices, in memory,
+ * so nothing disappears from HomeKit. The settings page's "Combine" button makes it permanent.
+ */
+const adoptMainBridgeBlocks = (config, api) => {
+  if (!config || config._bridge || !api || !api.user || typeof api.user.configPath !== 'function') {return { config };}
+  let blocks;
   try {
     const fs = require('fs');
-    const all = JSON.parse(fs.readFileSync(api.user.configPath(), 'utf8')).platforms || [];
-    const onMain = all.filter((p) => isOurPlatform(p) && !p._bridge);
-    return onMain.length > 1 ? `${onMain.length} BroadLink platform blocks share the main bridge` : null;
-  } catch (err) {
-    return `config.json could not be read (${err.message})`;
+    blocks = mainBridgeBlocks(JSON.parse(fs.readFileSync(api.user.configPath(), 'utf8')).platforms);
+  } catch {
+    return { config };
+  }
+  if (blocks.length < 2) {return { config };}
+  const { block, notes } = combineBlocks([config, ...blocks.slice(1)], { runtime: true });
+  return { config: block, count: blocks.length, notes };
+};
+
+BroadlinkRMPlatform.prototype.configureAccessory = function (accessory) {
+  this.cachedAccessories.set(accessory.UUID, accessory);
+};
+
+BroadlinkRMPlatform.prototype.uuidFor = function (name) {
+  return this.api.hap.uuid.generate(`${PLATFORM_NAME}:${name}`);
+};
+
+BroadlinkRMPlatform.prototype.syncAccessories = async function () {
+  const { api, log } = this;
+  const instances = await this.buildAccessories();
+
+  const keep = new Set();
+  const added = [];
+  const updated = [];
+
+  for (const instance of instances) {
+    const name = instance.uuid_base || instance.name;
+    const uuid = this.uuidFor(name);
+    if (keep.has(uuid)) {
+      log(`\x1b[31m[CONFIG ERROR]\x1b[0m Two accessories are named "${instance.name}". HomeKit needs unique names; the second one was not added.`);
+      continue;
+    }
+    keep.add(uuid);
+
+    let accessory = this.cachedAccessories.get(uuid);
+    const isNew = !accessory;
+    if (isNew) {accessory = new api.platformAccessory(instance.name, uuid);}
+    this.attachServices(accessory, instance);
+    (isNew ? added : updated).push(accessory);
+  }
+
+  // In the config but failed to set up: keep it (rooms, scenes), answer "No Response".
+  for (const { name } of this.failedAccessories || []) {
+    if (!name) {continue;}
+    const uuid = this.uuidFor(name);
+    const accessory = this.cachedAccessories.get(uuid);
+    if (accessory && !keep.has(uuid)) {
+      keep.add(uuid);
+      this.markUnavailable(accessory);
+      log(`\x1b[33m[WARNING]\x1b[0m "${name}" is kept in HomeKit but shows "No Response" until its config is fixed.`);
+    }
+  }
+
+  const removed = [...this.cachedAccessories.values()].filter((a) => !keep.has(a.UUID));
+  for (const accessory of removed) {
+    log(`\x1b[35m[INFO]\x1b[0m Removing "${accessory.displayName}" from HomeKit: it is no longer in the config (or is disabled).`);
+  }
+
+  if (removed.length) {api.unregisterPlatformAccessories(npmPackage.name, PLATFORM_NAME, removed);}
+  if (added.length) {api.registerPlatformAccessories(npmPackage.name, PLATFORM_NAME, added);}
+  if (updated.length) {api.updatePlatformAccessories(updated);}
+
+  if (!instances.length && !(this.failedAccessories || []).length) {
+    log(`No accessories have been added to the "${this.config.name}" platform config.`);
   }
 };
 
-class BroadlinkRMDynamicPlatform extends BroadlinkRMPlatform {
-  constructor (log, config, api) {
-    super(log, config);
-    this.api = api;
-    this.cachedAccessories = new Map();                 // UUID -> PlatformAccessory
+/** Put the accessory instance's services on the (new or cached) HomeKit accessory. */
+BroadlinkRMPlatform.prototype.attachServices = function (accessory, instance) {
+  const { Service, Characteristic } = this.api.hap;
+  const info = accessory.getService(Service.AccessoryInformation);
 
-    api.on('didFinishLaunching', () => {
-      this.syncAccessories().catch((err) => {
-        log(`\x1b[31m[ERROR]\x1b[0m Setting up accessories failed: ${err.stack || err.message}. Your accessories stay in HomeKit; fix the cause and restart.`);
-        for (const accessory of this.cachedAccessories.values()) {this.markUnavailable(accessory);}
-      });
-    });
+  // Services restored from the cache have no handlers: replace them with the live ones.
+  // HomeKit sees the same IDs, as they follow from the accessory, service type and subtype.
+  for (const service of [...accessory.services]) {
+    if (service !== info) {accessory.removeService(service);}
   }
 
-  /** Called by Homebridge for each cached accessory before didFinishLaunching. */
-  configureAccessory (accessory) {
-    this.cachedAccessories.set(accessory.UUID, accessory);
-  }
-
-  uuidFor (name) {
-    return this.api.hap.uuid.generate(`${PLATFORM_NAME}:${name}`);
-  }
-
-  async syncAccessories () {
-    const { api, log } = this;
-    const instances = [];
-
-    await this.addAccessories(instances);
-    this.prepareAccessories(instances);
-
-    const keep = new Set();
-    const added = [];
-    const updated = [];
-
-    for (const instance of instances) {
-      const name = instance.uuid_base || instance.name;
-      const uuid = this.uuidFor(name);
-      if (keep.has(uuid)) {
-        log(`\x1b[31m[CONFIG ERROR]\x1b[0m Two accessories are named "${instance.name}". HomeKit needs unique names; the second one was not added.`);
-        continue;
+  for (const service of (instance.getServices() || []).filter(Boolean)) {
+    if (service instanceof Service.AccessoryInformation) {
+      for (const c of [Characteristic.Manufacturer, Characteristic.Model, Characteristic.SerialNumber,
+        Characteristic.FirmwareRevision, Characteristic.HardwareRevision]) {
+        const value = service.getCharacteristic(c).value;
+        if (value) {info.setCharacteristic(c, value);}
       }
-      keep.add(uuid);
-
-      let accessory = this.cachedAccessories.get(uuid);
-      const isNew = !accessory;
-      if (isNew) {accessory = new api.platformAccessory(instance.name, uuid);}
-      this.attachServices(accessory, instance);
-      (isNew ? added : updated).push(accessory);
-    }
-
-    // In the config but failed to set up: keep it (rooms, scenes), answer "No Response".
-    for (const { name } of this.failedAccessories || []) {
-      if (!name) {continue;}
-      const uuid = this.uuidFor(name);
-      const accessory = this.cachedAccessories.get(uuid);
-      if (accessory && !keep.has(uuid)) {
-        keep.add(uuid);
-        this.markUnavailable(accessory);
-        log(`\x1b[33m[WARNING]\x1b[0m "${name}" is kept in HomeKit but shows "No Response" until its config is fixed.`);
-      }
-    }
-
-    const removed = [...this.cachedAccessories.values()].filter((a) => !keep.has(a.UUID));
-    for (const accessory of removed) {
-      log(`\x1b[35m[INFO]\x1b[0m Removing "${accessory.displayName}" from HomeKit: it is no longer in the config (or is disabled).`);
-    }
-
-    if (removed.length) {api.unregisterPlatformAccessories(npmPackage.name, PLATFORM_NAME, removed);}
-    if (added.length) {api.registerPlatformAccessories(npmPackage.name, PLATFORM_NAME, added);}
-    if (updated.length) {api.updatePlatformAccessories(updated);}
-
-    if (!instances.length && !(this.failedAccessories || []).length) {
-      log(`No accessories have been added to the "${this.config.name}" platform config.`);
+    } else {
+      accessory.addService(service);
     }
   }
 
-  /** Put the accessory instance's services on the (new or cached) HomeKit accessory. */
-  attachServices (accessory, instance) {
-    const { Service, Characteristic } = this.api.hap;
-    const info = accessory.getService(Service.AccessoryInformation);
+  accessory.context.type = instance.config && instance.config.type;
+  accessory.removeAllListeners('identify');
+  if (instance.identify) {accessory.on('identify', () => instance.identify(() => {}));}
+};
 
-    // Services restored from the cache have no handlers: replace them with the live ones.
-    // HomeKit sees the same IDs, as they follow from the accessory, service type and subtype.
-    for (const service of [...accessory.services]) {
-      if (service !== info) {accessory.removeService(service);}
-    }
-
-    for (const service of (instance.getServices() || []).filter(Boolean)) {
-      if (service instanceof Service.AccessoryInformation) {
-        for (const c of [Characteristic.Manufacturer, Characteristic.Model, Characteristic.SerialNumber,
-          Characteristic.FirmwareRevision, Characteristic.HardwareRevision]) {
-          const value = service.getCharacteristic(c).value;
-          if (value) {info.setCharacteristic(c, value);}
-        }
-      } else {
-        accessory.addService(service);
-      }
-    }
-
-    accessory.context.type = instance.config && instance.config.type;
-    accessory.removeAllListeners('identify');
-    if (instance.identify) {accessory.on('identify', () => instance.identify(() => {}));}
-  }
-
-  /** Every read and write of a kept-but-broken accessory answers "No Response". */
-  markUnavailable (accessory) {
-    const { Service, HapStatusError, HAPStatus } = this.api.hap;
-    const fail = () => {throw new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE);};
-    for (const service of accessory.services) {
-      if (service instanceof Service.AccessoryInformation) {continue;}
-      for (const c of service.characteristics) {
-        c.removeAllListeners('get');
-        c.removeAllListeners('set');
-        c.onGet(fail);
-        c.onSet(fail);
-      }
+/** Every read and write of a kept-but-broken accessory answers "No Response". */
+BroadlinkRMPlatform.prototype.markUnavailable = function (accessory) {
+  const { Service, HapStatusError, HAPStatus } = this.api.hap;
+  const fail = () => {throw new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE);};
+  for (const service of accessory.services) {
+    if (service instanceof Service.AccessoryInformation) {continue;}
+    for (const c of service.characteristics) {
+      c.removeAllListeners('get');
+      c.removeAllListeners('set');
+      c.onGet(fail);
+      c.onSet(fail);
     }
   }
-}
-
-/**
- * What Homebridge constructs for each "BroadlinkRM" block: the cached-accessory platform when it
- * can be used, otherwise the classic static one (see staticReason).
- */
-const createPlatform = function (log, config = {}, api) {
-  const why = staticReason(config, api || homebridgeRef);
-  if (!why) {return new BroadlinkRMDynamicPlatform(log, config, api || homebridgeRef);}
-  if (api && log && config.staticAccessories !== true) {
-    log(`\x1b[33m[WARNING]\x1b[0m Accessories are not cached by Homebridge (${why}). A start with an accessory missing can make HomeKit forget its room and automations; run each BroadLink block as a child bridge to avoid this.`);
-  }
-  return new BroadlinkRMPlatform(log, config);
 };
 
 module.exports = BroadlinkRMPlatform;
-module.exports.createPlatform = createPlatform;
-module.exports.BroadlinkRMDynamicPlatform = BroadlinkRMDynamicPlatform;
-module.exports.staticReason = staticReason;
+module.exports.PLATFORM_NAME = PLATFORM_NAME;

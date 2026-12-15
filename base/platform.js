@@ -55,32 +55,15 @@ class HomebridgePlatform {
     throw new Error('The addAccessories method must be overridden.')
   }
 
-  async accessories (callback) {
-    const { config, log } = this;
-    const { name, disableLogs } = config;
-
+  /** Build the accessory instances from the config (failed ones are listed in failedAccessories). */
+  async buildAccessories () {
     const accessories = [];
-
     await this.addAccessories(accessories);
-
-    // Old behaviour for the static platform: an accessory that can't be set up stops the plugin,
-    // so HomeKit isn't handed a bridge with that accessory missing (which would drop its rooms).
-    if (this.failedAccessories && this.failedAccessories.length) {
-      throw new Error(`${this.failedAccessories.length} accessory config error(s), see above`);
-    }
-
     this.prepareAccessories(accessories);
-
-    // Check for no accessories
-    if (!config.accessories || config.accessories.length === 0) {
-      if (!disableLogs) {log(`No accessories have been added to the "${name}" platform config.`);}
-      return callback(accessories);
-    }
-
-    callback(accessories);
+    return accessories;
   }
 
-  /** Shared by the static and dynamic platforms once the accessories are built. */
+  /** Once the accessories are built: log settings, and let them know about each other. */
   prepareAccessories (accessories) {
     const { disableLogs } = this.config;
 

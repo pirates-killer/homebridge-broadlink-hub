@@ -658,6 +658,49 @@
     for (const id of ['bh-loglevel', 'bh-sendgap', 'bh-retries', 'bh-hidelearn']) {$(id).addEventListener('change', save);}
   }
 
+  // ---------------------------------------------------------------- combine blocks
+
+  // Homebridge runs one BroadLink block per bridge. Configs from before 0.3.0 can have several on
+  // the main bridge: the plugin combines them at startup, this makes it permanent.
+  const mainBlocks = () => blocks.filter((b) => b && !b._bridge);
+
+  function renderCombine() {
+    const main = mainBlocks();
+    show($('bh-combine'), main.length > 1);
+    if (main.length < 2) {return;}
+    const names = main.map((b, i) => `"${b.name || `block ${i + 1}`}"`).join(', ');
+    $('bh-combine-text').textContent = `Your config has ${main.length} BroadLink blocks on the main bridge (${names}). `
+      + 'Homebridge runs only one block per bridge, so the plugin already combines them when it starts. '
+      + 'Press Combine to make that permanent: every device and accessory moves into one block, and each accessory keeps its HomeKit identity, '
+      + 'so rooms, scenes and automations stay. This settings page then shows all of them.';
+  }
+
+  async function combine() {
+    const main = mainBlocks();
+    const r = await hb.request('/combine', { blocks: clone(main) });
+    if (r.problems && r.problems.length) {
+      result($('bh-combine-result'), `Not combined yet: ${r.problems.join(' ')}`, 'bad');
+      return;
+    }
+    let placed = false;
+    blocks = blocks.flatMap((b) => {
+      if (!b || b._bridge) {return [b];}
+      if (placed) {return [];}
+      placed = true;
+      return [r.block];
+    });
+    cfg = clone(blocks[0]);
+    await hb.updatePluginConfig(clone(blocks));
+    renderHosts();
+    renderAccessories();
+    renderSettings();
+    renderCombine();
+    const notes = (r.notes || []).length ? ` Note: ${r.notes.join(' ')}` : '';
+    hb.toast.success('Combined. Press Save below, then restart Homebridge.');
+    result($('bh-combine-result'), `Combined into one block.${notes}`, 'ok');
+    show($('bh-combine'), true);
+  }
+
   // ---------------------------------------------------------------- boot
 
   async function boot() {
@@ -668,10 +711,12 @@
       renderHosts();
       renderAccessories();
       renderSettings();
+      renderCombine();
     } finally {
       hb.hideSpinner();
     }
 
+    $('bh-combine-go').addEventListener('click', combine);
     $('bh-scan').addEventListener('click', scan);
     $('bh-ip-add').addEventListener('click', addByIp);
     $('bh-ip').addEventListener('keydown', (e) => {if (e.key === 'Enter') {addByIp();}});

@@ -16,7 +16,6 @@
 | `deviceDiscoveryTimeout` | `60` | Seconds to keep broadcasting discovery when no `hosts` are set. A one-off subnet sweep also runs at startup. |
 | `timeout`, `retries`, `sendGap` | see [below](advanced/platform.md?id=connection-options) | Connection options for all devices. Each `hosts` entry can override them. |
 | `hideWelcomeMessage` | — | Accepted for compatibility; there is no banner any more. |
-| `staticAccessories` | `false` | Turn off [cached accessories](advanced/platform.md?id=cached-accessories) and rebuild the bridge on every start, as before 0.2.0. |
 
 ## Cached accessories
 
@@ -26,7 +25,17 @@ Since 0.2.0 Homebridge keeps the plugin's accessories in its cache. HomeKit keys
 - Only an accessory you remove from the config, or mark `"disabled": true`, is removed from HomeKit. Renaming an accessory still makes it a new one, as before.
 - The IDs are the ones the plugin always used, so updating keeps every room and automation.
 
-Homebridge allows the cache for only one `BroadlinkRM` block per bridge. With several blocks on the main bridge they all stay uncached, and the log suggests running each as a [child bridge](advanced/multiple-devices.md?id=running-as-a-child-bridge), which can use the cache.
+## One block per bridge
+
+Homebridge runs one `BroadlinkRM` block per bridge. One block handles any number of BroadLink devices: list them all under `hosts` and pick the device in each accessory's `host`. To split devices over separate bridges, give a block its own [child bridge](advanced/multiple-devices.md?id=running-as-a-child-bridge).
+
+Configs from before 0.3.0 could have several blocks on the main bridge. They keep working:
+
+- At startup the first block takes over the devices and accessories of the others, so nothing disappears from the Home app. Homebridge still logs *"configured multiple times"* for the other blocks; the plugin's own warning explains it.
+- To tidy up, open the settings page and press **Combine**, then **Save** and restart. All devices and accessories move into one block. Each accessory keeps its HomeKit identity (it comes from its name, not from its block), so rooms, scenes and automations stay.
+- Combine refuses, and says why, when two blocks have an accessory with the same name, or when a block finds its BroadLink only by automatic discovery (add that device under **Devices** first).
+
+`staticAccessories` (before 0.3.0: rebuild the bridge without the cache) is no longer supported and is ignored with a warning.
 
 ## Unknown options
 
