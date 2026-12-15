@@ -19,6 +19,5 @@ module.exports = (api) => {
   // "BroadlinkRM" is the platform name homebridge-broadlink-rm used. Homebridge
   // derives accessory IDs from it, so keeping it makes this plugin a drop-in
   // replacement: same config, same HomeKit accessories, rooms and automations.
-  // createPlatform picks Homebridge's cached-accessory platform when it can (see platform.js).
-  api.registerPlatform('BroadlinkRM', BroadlinkRMPlatform.createPlatform);
+  api.registerPlatform('BroadlinkRM', BroadlinkRMPlatform);
 };

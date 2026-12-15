@@ -27,7 +27,7 @@ describe('unknown options', () => {
     const config = { hideLearnButton: true, hideScanFrequencyButton: true, accessories: [{ type: 'switch', name: 'Desk', enableAutoOf: true, data: { on: 'A', off: 'B' } }] };
     const { platform } = setup(config);
     platform.log = (l) => lines.push(l);
-    await new Promise((resolve) => platform.accessories(resolve));
+    await platform.buildAccessories();
     expect(lines.some((l) => /"Desk": unknown option "enableAutoOf" \(did you mean "enableAutoOff"\?\), ignored/.test(l))).to.equal(true);
   });
 });

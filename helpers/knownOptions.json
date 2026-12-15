@@ -1,6 +1,7 @@
 {
   "platform": [
     "_bridge",
+    "_discover",
     "accessories",
     "adaptiveTimeout",
     "batteryAlerts",

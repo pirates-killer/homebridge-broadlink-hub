@@ -9,6 +9,7 @@ import { normaliseCode } from './codes.js';
 
 const require = createRequire(import.meta.url);
 const { Broadlink, describe, learnIR, learnRF } = require('../lib/broadlink');
+const { combineBlocks } = require('../helpers/combineBlocks');
 
 function reason(err) {
   if (err?.code === 'ETIMEDOUT') {return 'the BroadLink did not answer: check the IP address and that it is powered on';}
@@ -38,6 +39,9 @@ class BroadlinkHubUiServer extends HomebridgePluginUiServer {
     });
 
     this.onRequest('/convert', async ({ text } = {}) => normaliseCode(text));
+
+    // "Combine": several platform blocks on the main bridge -> one (accessory IDs are kept).
+    this.onRequest('/combine', async ({ blocks } = {}) => combineBlocks(Array.isArray(blocks) ? blocks : []));
 
     // Test a code: sends it once through the chosen device.
     this.onRequest('/send', async ({ host, code } = {}) => {

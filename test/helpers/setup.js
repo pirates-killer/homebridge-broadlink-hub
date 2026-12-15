@@ -36,7 +36,7 @@ const getAccessories = (config, replacementLog) => {
   const { platform, device } = setup(config)
 
   const accessoriesPromise = new Promise((resolve, reject) => {
-    platform.accessories(resolve);
+    platform.buildAccessories().then(resolve, reject);
   })
 
   return accessoriesPromise

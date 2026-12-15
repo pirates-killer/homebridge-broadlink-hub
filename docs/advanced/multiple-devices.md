@@ -56,7 +56,7 @@ A child bridge runs the plugin in its own Homebridge process with its own pairin
 }
 ```
 
-Benefits: a problem in one plugin can't take down the others, and restarts are quicker. With several `BroadlinkRM` blocks, give each its own child bridge: Homebridge keeps [cached accessories](advanced/platform.md?id=cached-accessories) for only one block per bridge. The child bridge is paired once in the Home app with the same PIN.
+Benefits: a problem in one plugin can't take down the others, and restarts are quicker. Homebridge runs one `BroadlinkRM` block per bridge (see [one block per bridge](advanced/platform.md?id=one-block-per-bridge)); a second block needs its own child bridge. The child bridge is paired once in the Home app with the same PIN.
 
 ## Several Homebridge instances
 

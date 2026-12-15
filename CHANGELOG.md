@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-15
+
+Ready for Homebridge's *Verified* review: every current requirement is met.
+
+### Changed
+- **Always a dynamic platform.** Homebridge keeps the accessories in its cache in every setup; the old static mode is gone. Accessory IDs are unchanged, so rooms, scenes and automations stay.
+- **Several blocks on the main bridge** (configs from before 0.3.0) are combined at startup, so nothing disappears from the Home app. The settings page shows a **Combine** button that makes this permanent. See [one block per bridge](https://pirates-killer.github.io/homebridge-broadlink-hub/#/advanced/platform?id=one-block-per-bridge).
+- `staticAccessories` is no longer supported and is ignored, with a warning.
+- State is always stored in the Homebridge storage folder. The old, undocumented `homebridgeDirectory` option is ignored (with a warning).
+
+### Fixed
+- A locked BroadLink ("Lock device" on in the BroadLink app) is reported once, not every 2 seconds while discovery runs.
+- Errors in background work (sensor polling, ping/ARP checks, delayed tile updates) are caught and logged instead of reaching Homebridge as unhandled errors.
+
 ## [0.2.1] - 2026-12-15
 - New logo, shown in the README, the docs and a header at the top of the settings page (version, guide, GitHub, report a problem). `supports-hap` keyword for the Homebridge UI.
 

@@ -4,7 +4,7 @@
 
 ```
 index.js                 Homebridge entry: registers the BroadlinkRM platform
-platform.js              static platform: builds accessories from config, sets up devices
+platform.js              dynamic platform: builds accessories from config, syncs Homebridge's cache, sets up devices
 lib/broadlink/           standalone BroadLink RM client (no Homebridge dependency)
   protocol.js            packet codec: framing, AES, checksums, RM sub-commands
   device.js              RMDevice: queue, replies, timeouts, re-auth, keepalive, legacy API
@@ -50,9 +50,13 @@ HomeKit never waits for the BroadLink: the characteristic callback returns immed
 
 Accessory state is a `Proxy` over a plain object: every assignment schedules a write. Writes are coalesced (250 ms) and flushed on exit. The on-disk format is node-persist 2's (one file per accessory, named `md5("<host>-<name>")`, holding `{ key, value }`), so state carries over from homebridge-broadlink-rm.
 
-## Why a static platform
+## Dynamic platform, same IDs
 
-Homebridge derives a static-platform accessory's UUID from `"<platform>:<name>"`. Keeping the static platform and the `BroadlinkRM` name keeps every accessory's identity identical to homebridge-broadlink-rm, so users switching plugins keep their Home app setup. A dynamic platform would mean new UUIDs (or reimplementing the derivation) for no user benefit.
+Since 0.3.0 the plugin is only a dynamic platform: Homebridge keeps the accessories in its cache, `configureAccessory` collects them, and `syncAccessories` (on `didFinishLaunching`) re-attaches live services, registers new ones, keeps broken ones as *No Response* and removes only those gone from the config.
+
+Homebridge derived a static-platform accessory's UUID from `"<platform>:<name>"`. The dynamic platform generates the same UUID (`uuidFor`), so accessories keep their identity from homebridge-broadlink-rm and from earlier versions of this plugin (`test/e2e/cache-migration.js` checks the HAP aid/iid).
+
+Homebridge refuses a second instance of a dynamic platform on one bridge. Legacy configs with several main-bridge blocks are handled by `helpers/combineBlocks.js`: at startup in memory (`adoptMainBridgeBlocks`), and permanently via the settings page's **Combine** (`/combine`).
 
 ## Dependencies
 

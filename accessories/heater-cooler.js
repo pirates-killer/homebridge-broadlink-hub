@@ -8,6 +8,7 @@ const ServiceManagerTypes = require('../helpers/serviceManagerTypes');
 const catchDelayCancelError = require('../helpers/catchDelayCancelError');
 const { getDevice, discoverDevices } = require('../helpers/getDevice');
 const BroadlinkRMAccessory = require('./accessory');
+const { guard, settle } = require('../helpers/guard');
 
 // Initializing predefined constants based on homekit API
 // All temperature values passed and received from homekit API are defined in degree Celsius
@@ -136,7 +137,7 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
       state.currentHeaterCoolerState = Characteristic.CurrentHeaterCoolerState.INACTIVE
       delayForDuration(0.25).then(() => {
         serviceManager.setCharacteristic(Characteristic.CurrentHeaterCoolerState, Characteristic.CurrentHeaterCoolerState.INACTIVE)
-      })
+      }).catch((err) => this.log(`\x1b[31m[ERROR]\x1b[0m ${this.name}: ${err.message}`))
       return
     }
     switch (targetHeaterCoolerState) {
@@ -145,13 +146,13 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
         state.currentHeaterCoolerState = Characteristic.CurrentHeaterCoolerState.HEATING
         delayForDuration(0.25).then(() => {
           serviceManager.setCharacteristic(Characteristic.CurrentHeaterCoolerState, Characteristic.CurrentHeaterCoolerState.HEATING)
-        })
+        }).catch((err) => this.log(`\x1b[31m[ERROR]\x1b[0m ${this.name}: ${err.message}`))
         break
       case Characteristic.TargetHeaterCoolerState.COOL:
         state.currentHeaterCoolerState = Characteristic.CurrentHeaterCoolerState.COOLING
         delayForDuration(0.25).then(() => {
           serviceManager.setCharacteristic(Characteristic.CurrentHeaterCoolerState, Characteristic.CurrentHeaterCoolerState.COOLING)
-        })
+        }).catch((err) => this.log(`\x1b[31m[ERROR]\x1b[0m ${this.name}: ${err.message}`))
         break
       default:
     }
@@ -542,7 +543,7 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
     device.checkTemperature();
 
     this.updateTemperatureUI();
-    if (!config.isUnitTest) {setInterval(this.updateTemperatureUI.bind(this), config.temperatureUpdateFrequency * 1000)}
+    if (!config.isUnitTest) {setInterval(guard(this.log, `${this.name} temperature update`, this.updateTemperatureUI.bind(this)), config.temperatureUpdateFrequency * 1000)}
   }
 
   onTemperature(temperature, humidity) {
@@ -638,7 +639,7 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
 
     // RMs that return no sensor reading (no sensor, timeout): release the queued HomeKit
     // callbacks with the last known value instead of leaving them hanging.
-    Promise.resolve(device.checkTemperature()).then((r) => {if (r === null) {this.processQueuedTemperatureCallbacks(state.currentTemperature || 0);}});
+    settle(log, `${name} temperature read`, Promise.resolve(device.checkTemperature()).then((r) => {if (r === null) {this.processQueuedTemperatureCallbacks(state.currentTemperature || 0);}}));
     if (logLevel < 1) {log(`\x1b[34m[DEBUG]\x1b[0m ${name} addTemperatureCallbackToQueue (requested temperature from device, waiting)`);}
   }
 
