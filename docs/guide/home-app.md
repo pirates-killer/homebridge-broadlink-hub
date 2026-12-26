@@ -18,6 +18,8 @@ Tap to send the on or off code. With **Turn off automatically** the tile switche
 
 The fan tile has **power**, a **speed** slider and optionally **swing** and **direction**. The slider snaps to the closest speed you have a code for: with codes for 33 %, 66 % and 100 %, choosing 50 % sends the 66 % code. The code goes out a moment (0.8 s) after you let go of the slider, once, for where you stopped; see [the speed slider](accessories/fan.md#the-speed-slider).
 
+Turning the fan on usually sends "on" and a speed together. If your fan beeps twice or starts at the wrong speed, choose what is sent under **When turned on with a speed, send** in the fan's settings; see [turning on](accessories/fan.md?id=turning-on).
+
 ## TVs, set-top boxes and receivers
 
 - **Power** and the **input picker** are on the TV tile.
