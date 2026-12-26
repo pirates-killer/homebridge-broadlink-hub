@@ -25,6 +25,7 @@
 | `speedSteps` | — | Number of speed levels. Sets `stepSize` to 100 / `speedSteps`, so the slider has exactly that many positions. |
 | `speedCycle` | `false` | For fans whose remote has one "speed" button that cycles through the levels: the plugin sends the `fanSpeed` code as many times as needed to reach the chosen level, wrapping around after the highest (needs `speedSteps`). |
 | `defaultSpeedStep` | — | Speed level (in `speedSteps`) to use when turned on. |
+| `onWithSpeed` | `"auto"` | What to send when the fan is turned on with a speed: `"auto"`, `"speed"` or `"both"`. See [turning on](accessories/fan.md?id=turning-on). |
 | `speedSettle` | `0.8` | Seconds to wait for the speed slider to settle before sending. The Home app sends a speed while the slider is still moving and then the final one; sent back to back, many fans act only on the first. `0` sends every value at once (the old behaviour). |
 | `defaultFanSpeed` | `100` | Speed (percent) to restore with `alwaysResetToDefaults`. |
 | `alwaysResetToDefaults` | `false` | Reset the speed to the default each time the fan turns off. |
@@ -41,6 +42,20 @@ fan off while a speed is waiting cancels it.
 
 If your fan copes with codes close together and you want it to follow the slider live, set
 `"speedSettle": 0`.
+
+## Turning on
+
+Turning the fan on in the Home app often sends "on" and a speed together. **When turned on with a
+speed, send** in the fan's settings (`onWithSpeed`) decides which codes go out:
+
+| Setting | `onWithSpeed` | What is sent |
+| --- | --- | --- |
+| Automatic | `"auto"` | Only the speed code if your `on` code is the same as one of the `fanSpeedNN` codes (remotes without an "on" button). Otherwise `on`, then the speed. |
+| Only the speed code | `"speed"` | Only the speed code. For fans that start when a speed button is pressed. |
+| The On code, then the speed code | `"both"` | Always both. For fans that ignore the speed buttons while off. |
+
+If "on" comes without a speed, the `on` code is always sent. With `speedCycle` or `"speedSettle": 0`
+both codes are sent, whatever the setting.
 
 ## Example
 

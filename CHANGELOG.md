@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Fan: **When turned on with a speed, send** (`onWithSpeed`) chooses what goes out when the Home app sends "on" and a speed together: automatic, only the speed code, or the on code and then the speed code. See [turning on](https://pirates-killer.github.io/homebridge-broadlink-hub/#/accessories/fan?id=turning-on).
+
+### Fixed
+- Fan: turning it on in the Home app sent two codes even when the `on` code is the same as one of the speed codes. Automatic, the default, now sends one. Fans with a separate `on` code work as before.
+
 ## [0.3.1] - 2026-12-15
 
 ### Fixed

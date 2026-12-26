@@ -34,6 +34,9 @@ class FanAccessory extends BroadlinkRMAccessory {
     // one step behind what HomeKit shows. Wait for the slider to settle and send the final speed.
     config.speedSettle = (config.speedSettle === undefined || isNaN(config.speedSettle) || config.speedSettle < 0) ? 0.8 : Number(config.speedSettle);
 
+    // Which codes go out when the Home app turns the fan on and sets a speed in one tap
+    if (!['auto', 'both', 'speed'].includes(config.onWithSpeed)) {config.onWithSpeed = 'auto';}
+
     if (config.alwaysResetToDefaults) {
       state.fanSpeed = (config.defaultFanSpeed !== undefined) ? config.defaultFanSpeed : 100;
 
@@ -165,6 +168,7 @@ class FanAccessory extends BroadlinkRMAccessory {
     if (!state.switchState) {this.cancelPendingSpeed();}
     if (!state.switchState) {
       this.lastFanSpeed = undefined;
+      this.turnedOnAt = undefined;
     }
 
     if (config.defaultSpeedStep && config.stepSize) {
@@ -179,7 +183,42 @@ class FanAccessory extends BroadlinkRMAccessory {
 
     this.reset();
 
+    // Turning the fan on in the Home app sends a speed too, so "on" and the speed would be two
+    // codes for one tap. Send only the speed if that is enough to start the fan (onWithSpeed).
+    if (state.switchState && this.speedTurnsOn(hexData)) {
+      // The speed may come right after "on" in the same request
+      if (!this.speedSettleTimer) {await new Promise((resolve) => {setImmediate(resolve);});}
+      if (!state.switchState) {return;} // turned off again meanwhile
+
+      if (this.speedSettleTimer) {
+        this.lastFanSpeed = undefined; // the waiting speed must go out, it now also turns the fan on
+        return;
+      }
+      this.turnedOnAt = Date.now();
+    }
+
     if (hexData) {await this.performSend(hexData);}
+  }
+
+  /**
+   * Can a speed code replace this "on" code? "auto": yes if "on" is itself one of the fanSpeedNN
+   * codes, as that button then starts the fan. "speed" / "both": the user decided.
+   */
+  speedTurnsOn(hexData) {
+    const { config, data } = this;
+    if (!hexData || config.speedCycle || config.onWithSpeed === 'both') {return false;}
+
+    const speedCodes = Object.keys(data || {}).filter((key) => /^fanSpeed\d+$/.test(key)).map((key) => data[key]);
+
+    return config.onWithSpeed === 'speed' ? speedCodes.length > 0 : speedCodes.includes(hexData);
+  }
+
+  /** Was this very code just sent to turn the fan on, with this speed as part of the same tap? */
+  justSentAsOn(hexData) {
+    const { config, data, turnedOnAt } = this;
+    this.turnedOnAt = undefined;
+
+    return turnedOnAt !== undefined && hexData === data.on && Date.now() - turnedOnAt < (config.speedSettle + 1) * 1000;
   }
 
   cancelPendingSpeed() {
@@ -269,7 +308,7 @@ class FanAccessory extends BroadlinkRMAccessory {
 
     this.lastFanSpeed = closest;
 
-    await this.performSend(hexData);
+    if (!this.justSentAsOn(hexData)) {await this.performSend(hexData);}
 
     this.checkAutoOnOff();
   }

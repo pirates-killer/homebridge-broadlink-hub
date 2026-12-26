@@ -224,6 +224,9 @@
       { kind: 'fanSpeeds' },
       section('Extras (optional)'), code(['data', 'swingToggle'], 'Swing / oscillate'),
       code(['data', 'clockwise'], 'Direction: clockwise'), code(['data', 'counterClockwise'], 'Direction: counter-clockwise'),
+      section('Options'),
+      choice(['onWithSpeed'], 'When turned on with a speed, send', [['auto', 'Automatic (one code if On is also a speed code)'],
+        ['speed', 'Only the speed code'], ['both', 'The On code, then the speed code']]),
       bool(['hideSwingMode'], 'Hide swing in the Home app'), bool(['hideRotationDirection'], 'Hide direction in the Home app')] },
     tv: { label: 'TV / receiver', desc: 'Power, inputs, remote keys, volume', fields: () => [
       choice(['subType'], 'Shown in the Home app as', [['tv', 'TV'], ['stb', 'Set-top box'], ['receiver', 'Audio receiver'], ['stick', 'Streaming stick']]),

@@ -48,6 +48,13 @@ that come close together. Since 0.1.3 the plugin waits for the slider to settle 
 final speed. If it still lags, raise `speedSettle` on the fan (for example to `1.2`); see
 [the speed slider](accessories/fan.md#the-speed-slider).
 
+## The fan gets two codes when I turn it on
+
+It beeps twice, or starts at one speed and then changes. The Home app sends "on" and a speed
+together. If your fan starts when you press a speed button, open the fan in the plugin settings and
+set **When turned on with a speed, send** to **Only the speed code**; see
+[turning on](accessories/fan.md?id=turning-on).
+
 ## Codes in a scene go missing
 
 When several codes are sent in a row, some devices miss one. BroadLink Hub already sends them one at a time and waits until each code has been fully transmitted (its airtime) before the next. If a device still needs a moment to process one code before it accepts the next, raise **Pause between codes** to 100–300 ms.
