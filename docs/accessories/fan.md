@@ -46,7 +46,7 @@ If your fan copes with codes close together and you want it to follow the slider
 ## Turning on
 
 Turning the fan on in the Home app often sends "on" and a speed together. **When turned on with a
-speed, send** in the fan's settings (`onWithSpeed`) decides which codes go out:
+speed, send** in the fan's settings (`onWithSpeed`, since 0.4.0) decides which codes go out:
 
 | Setting | `onWithSpeed` | What is sent |
 | --- | --- | --- |
