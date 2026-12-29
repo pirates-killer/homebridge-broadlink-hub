@@ -39,7 +39,7 @@ When you choose a mode and temperature (say Cool 24 °C), the plugin looks for:
 2. `temperature24`
 3. the code for the mode's default temperature: `temperature<defaultCoolTemperature>` (or `defaultHeatTemperature` when the temperature is at or above `heatTemperature`)
 
-If none exists, the log shows a `[CONFIG ERROR]` naming the missing key.
+If none exists, nothing is sent, the tile goes back to what it showed and the log shows a `[CONFIG ERROR]` naming the missing key.
 
 ## Options
 
@@ -58,8 +58,8 @@ If none exists, the log shows a `[CONFIG ERROR]` naming the missing key.
 | `ignoreTemperatureWhenOff` | `false` | Changing the temperature while off doesn't send anything (and doesn't turn the AC on). |
 | `preventResendHex` | `false` | Don't resend a code for the state the AC is already in (alias for `allowResend: false`). |
 | `enableAutoOff`, `onDuration` | `false`, `60` | Turn the AC off automatically after `onDuration` seconds. |
-| `autoHeatTemperature` | — | Turn on in Heat when the room drops below this. |
-| `autoCoolTemperature` | — | Turn on in Cool when the room rises above this. |
+| `autoHeatTemperature` | — | Turn on in Heat when the room drops below this. Needs a [real reading](advanced/sensors.md?id=no-reading). |
+| `autoCoolTemperature` | — | Turn on in Cool when the room rises above this. Needs a real reading. |
 | `minimumAutoOnOffDuration` | `120` | Minimum seconds between automatic on/off decisions (alias `autoMinimumDuration`). |
 | `autoSwitchName` | — | Name of a [switch](accessories/switch.md) accessory that enables the automatic heat/cool (alias `autoSwitch`). |
 | `noHumidity` | `false` | Hide humidity. |

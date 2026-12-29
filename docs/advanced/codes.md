@@ -47,7 +47,7 @@ Use a **list** of steps. Each step has the code in `data` and optional timing:
 }
 ```
 
-!> A step must always be inside a list `[ … ]`, even when there is only one. A bare object (`"on": { "data": "…" }`) sends nothing.
+?> Since 0.4.1 a single step can also be written without the list (`"on": { "data": "…" }`), and a list may contain plain codes (`[ "2600…", "2600…" ]`). Earlier versions sent nothing for those.
 
 ## Send several codes in a row
 

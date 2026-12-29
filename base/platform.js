@@ -1,4 +1,5 @@
 const persistentState = require('./helpers/persistentState')
+const { guard } = require('../helpers/guard')
 
 
 
@@ -78,7 +79,9 @@ class HomebridgePlatform {
 
     // Let accessories know about one-another if they wish
     accessories.forEach((accessory) => {
-      if (accessory.updateAccessories) {accessory.updateAccessories(accessories);}
+      if (accessory.updateAccessories) {
+        guard(this.log, `${accessory.name} (looking up other accessories)`, () => accessory.updateAccessories(accessories))();
+      }
     })
   }
 }

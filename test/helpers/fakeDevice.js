@@ -45,7 +45,8 @@ class FakeDevice {
     this.sentHexCodes.push(originalHexString)
 
     // Tests set this to make the device not confirm codes (like a real RM that stops answering)
-    if (this.failSends) {return false;}
+    // (true, or a list of the codes that fail)
+    if (Array.isArray(this.failSends) ? this.failSends.includes(originalHexString) : this.failSends) {return false;}
   }
 
   on (type, callback) {
@@ -56,6 +57,10 @@ class FakeDevice {
     const callback = this.callbacks[type];
 
     if(callback) {callback(value);}
+  }
+
+  checkHumidity () {
+    return this.checkTemperature();
   }
 
   checkTemperature () {

@@ -1,6 +1,7 @@
 const persistentState = require('./helpers/persistentState');
 const { trackSends } = require('../helpers/sendTracking');
 const { getDevice } = require('../helpers/getDevice');
+const { getHap } = require('../helpers/hap');
 let mqtt; // loaded on first use: only accessories with mqttURL need it
 
 const addSaveProxy = (name, target, saveFunc) => {
@@ -16,6 +17,18 @@ const addSaveProxy = (name, target, saveFunc) => {
 
   return new Proxy(target, handler);
 }
+
+// HomeKit gives up on a write after about 9 s. An action that takes longer (a long code sequence)
+// is answered before that and corrected afterwards if it fails.
+const CONFIRM_LIMIT = 7;
+
+const settledWithin = (promise, seconds) => new Promise((resolve) => {
+  const timer = setTimeout(resolve, seconds * 1000);
+  promise.then((value) => {
+    clearTimeout(timer);
+    resolve(value);
+  });
+});
 
 class HomebridgeAccessory {
 
@@ -116,7 +129,7 @@ class HomebridgeAccessory {
 
     try {
       const { delay, resendDataAfterReload, allowResend } = config;
-      const { service, propertyName, onData, offData, setValuePromise, ignorePreviousValue } = props;
+      const { service, propertyName, onData, offData, setValuePromise, ignorePreviousValue, confirm } = props;
 
       const capitalizedPropertyName = propertyName.charAt(0).toUpperCase() + propertyName.slice(1);
 
@@ -152,19 +165,35 @@ class HomebridgeAccessory {
       }
 
       this.state[propertyName] = value;
+      const action = this.trackAction(propertyName, previousValue);
 
       // Set toggle data if this is a toggle
       const data = value ? onData : offData;
 
-      // HomeKit gets its answer at once, as before. If the BroadLink then doesn't confirm the
-      // code(s), the tile goes back to what it showed, rather than showing a state the device
-      // never got.
-      trackSends(() => {
+      // HomeKit gets its answer at once. If the BroadLink then doesn't confirm the code(s), the
+      // tile goes back to what it showed, rather than showing a state the device never got.
+      // Locks and garage doors ("confirm") wait for the result, so HomeKit gets the error.
+      const done = trackSends(() => {
         if (setValuePromise) {return setValuePromise(data, previousValue);}
         if (data) {return this.performSetValueAction({ host, data, log, name });}
       })
-        .then((sends) => this.afterSend(props, value, previousValue, sends))
-        .catch((err) => log(`\x1b[31m[ERROR]\x1b[0m ${name} set${capitalizedPropertyName}: ${err.message}`));
+        .then((sends) => {
+          const failed = Boolean(sends.failed || sends.missing);
+          this.afterSend(props, value, action.finish(value, sends.sent > 0 && !failed), sends);
+          return failed;
+        })
+        .catch((err) => {
+          action.finish(value, false);
+          log(`\x1b[31m[ERROR]\x1b[0m ${name} set${capitalizedPropertyName}: ${err.message}`);
+          return true;
+        });
+
+      if (confirm && await settledWithin(done, CONFIRM_LIMIT)) {
+        const { HapStatusError, HAPStatus } = getHap();
+        callback(new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE));
+        return;
+      }
+
       callback(null);
     } catch (err) {
       if (this.logLevel <= 4) {log('setCharacteristicValue error:', err.message)}
@@ -172,12 +201,39 @@ class HomebridgeAccessory {
     }
   }
 
+  /**
+   * What to go back to if an action fails: the value before it or, when it was started while
+   * another one was still being sent, the last value that is known to have worked.
+   */
+  trackAction(propertyName, previousValue) {
+    this.pendingActions = this.pendingActions || {};
+    const pending = this.pendingActions[propertyName] = this.pendingActions[propertyName] || { count: 0 };
+    if (!pending.count) {pending.confirmed = previousValue;}
+    pending.count += 1;
+
+    let finished = false;
+    return {
+      finish: (value, confirmed) => {
+        if (finished) {return pending.confirmed;}
+        finished = true;
+        pending.count -= 1;
+        const goBackTo = pending.confirmed;
+        if (confirmed) {pending.confirmed = value;}
+        return goBackTo;
+      }
+    };
+  }
+
+  /** Called after a value went back because its code failed (accessories override it). */
+  afterRevert() { }
+
   /** A code of this action wasn't confirmed: show the previous value again. */
-  afterSend(props, value, previousValue, { sent, failed }) {
-    if (!failed) {return;}
+  afterSend(props, value, previousValue, { sent, failed, missing }) {
+    if (!failed && !missing) {return;}
     const { propertyName, noRevert } = props;
     const capitalizedPropertyName = propertyName.charAt(0).toUpperCase() + propertyName.slice(1);
-    const what = sent > 1 ? `${failed} of ${sent} codes were` : 'the code was';
+    const what = !failed ? 'there is no code for it in the config'
+      : `${sent > 1 ? `${failed} of ${sent} codes were` : 'the code was'} not confirmed by the BroadLink`;
 
     const type = this.serviceManager.getCharacteristicTypeForName(propertyName);
 
@@ -189,13 +245,14 @@ class HomebridgeAccessory {
 
     // Changed again since, or nothing to go back to: just say so.
     if (noRevert || previousValue === undefined || this.state[propertyName] !== value) {
-      if (this.logLevel <= 4) {this.log(`\x1b[33m[WARNING]\x1b[0m ${this.name} set${capitalizedPropertyName}: ${value}, but ${what} not confirmed by the BroadLink.`);}
+      if (this.logLevel <= 4) {this.log(`\x1b[33m[WARNING]\x1b[0m ${this.name} set${capitalizedPropertyName}: ${value}, but ${what}.`);}
       return;
     }
 
     this.state[propertyName] = previousValue;
     if (type) {this.serviceManager.updateCharacteristic(type, previousValue);}
-    if (this.logLevel <= 4) {this.log(`\x1b[33m[WARNING]\x1b[0m ${this.name} set${capitalizedPropertyName}: ${value} not done, ${what} not confirmed by the BroadLink. Showing ${previousValue} again.`);}
+    if (this.logLevel <= 4) {this.log(`\x1b[33m[WARNING]\x1b[0m ${this.name} set${capitalizedPropertyName}: ${value} not done, ${what}. Showing ${previousValue} again.`);}
+    this.afterRevert(propertyName);
   }
 
   async getCharacteristicValue(props, callback) {
@@ -416,6 +473,11 @@ class HomebridgeAccessory {
 
   mqttValueForIdentifier(identifier) {
     const { log, logLevel, name } = this;
+
+    if (!this.mqttClient) {
+      if (logLevel <= 4) {log(`\x1b[31m[CONFIG ERROR]\x1b[0m ${name} has an "mqttURL" but no valid "mqttTopic", so there is no value to read.`);}
+      return;
+    }
 
     let value = this.mqttValues[identifier];
 

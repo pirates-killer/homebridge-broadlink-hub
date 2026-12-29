@@ -1,8 +1,16 @@
 const { getDevice } = require('./getDevice');
+const { getHap } = require('./hap');
 
 let closeClient = null;
 let timeout = null;
 let getDataTimeout = null;
+
+/** Learning can't start: say why and answer HomeKit, so the button doesn't hang. */
+const refuse = (log, callback, message) => {
+  log(`\x1b[31m[ERROR]\x1b[0m ${message}`);
+  const { HapStatusError, HAPStatus } = getHap();
+  if (callback) {callback(new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE));}
+};
 
 const stop = (log, device, logLevel) => {
   // Reset existing learn requests
@@ -11,7 +19,7 @@ const stop = (log, device, logLevel) => {
   closeClient();
   closeClient = null;
 
-  log(`\x1b[35m[INFO]\x1b[0m Learn Code (stopped)`);
+  if (log) {log(`\x1b[35m[INFO]\x1b[0m Learn Code (stopped)`);}
   if(this.initalDebug !== undefined && device) {device.debug = this.initalDebug;}
 }
 
@@ -21,13 +29,13 @@ const start = (host, callback, turnOffCallback, log, disableTimeout, logLevel) =
   // Get the Broadlink device
   const device = getDevice({ host, log, learnOnly: true });
   if (!device) {
-    return log(`\x1b[31m[ERROR]\x1b[0m Learn Code (Couldn't learn code, device not found)`);
+    return refuse(log, callback, `Learn Code (Couldn't learn code, device not found)`);
   }  
 
   this.initalDebug = device.debug;
   if (logLevel <=1) {device.debug = true;}
 
-  if (!device.enterLearning) {return log(`\x1b[31m[ERROR]\x1b[0m Learn Code (IR learning not supported for device at ${host})`);}
+  if (!device.enterLearning) {return refuse(log, callback, `Learn Code (IR learning not supported for device at ${host})`);}
 
   let onRawData
 
@@ -89,4 +97,4 @@ const getData = (device) => {
   }, 1000);
 }
 
-module.exports = { start, stop }
+module.exports = { start, stop, refuse }

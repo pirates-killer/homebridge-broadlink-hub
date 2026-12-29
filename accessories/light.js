@@ -1,7 +1,7 @@
-const { assert } = require('../helpers/compat');
 const ServiceManagerTypes = require('../helpers/serviceManagerTypes');
 const delayForDuration = require('../helpers/delayForDuration');
 const catchDelayCancelError = require('../helpers/catchDelayCancelError')
+const { noteMissing } = require('../helpers/sendTracking');
 
 const SwitchAccessory = require('./switch');
 
@@ -51,32 +51,51 @@ class LightAccessory extends SwitchAccessory {
     }
   }
 
+  /** This light is on now: the lights it replaces show off. */
+  turnOffExclusives () {
+    const { log, name } = this;
+
+    (this.exclusives || []).forEach(x => {
+      if (!x.state.switchState) {return;}
+
+      log(`${name} setSwitchState: (${x.name} is configured to be turned off)`);
+      x.reset();
+      x.state.switchState = false;
+      x.lastBrightness = undefined;
+      x.serviceManager.updateCharacteristic(Characteristic.On, x.state.switchState);
+    });
+  }
+
+  /** A code to turn the light on, or to set it, wasn't confirmed. */
+  codeFailed (wasOn) {
+    const { serviceManager, state } = this;
+
+    this.lastBrightness = undefined; // send it again on the next try, even if it's the same
+
+    if (!wasOn && state.switchState) {
+      state.switchState = false;
+      serviceManager.updateCharacteristic(Characteristic.On, false);
+      this.checkAutoOnOff();
+    }
+  }
+
   async setSwitchState (hexData, previousValue) {
-    const { config, data, host, log, name, state, logLevel, serviceManager } = this;
+    const { config, log, name, state, serviceManager } = this;
     const { defaultBrightness, useLastKnownBrightness } = config;
 
     this.reset();
 
     if (state.switchState) {
-      if (this.exclusives) {
-        this.exclusives.forEach(x => {
-	  if (x.state.switchState) {
-	    log(`${name} setSwitchState: (${x.name} is configured to be turned off)`);
-	    x.reset();
-	    x.state.switchState = false;
-	    x.lastBrightness = undefined;
-            x.serviceManager.updateCharacteristic(Characteristic.On,x.state.switchState);
-	  }
-        });
-      }
       const brightness = (useLastKnownBrightness && state.brightness > 0) ? state.brightness : defaultBrightness;
       if (brightness !== state.brightness || previousValue !== state.switchState) {
         log(`${name} setSwitchState: (brightness: ${brightness})`);
 
         state.switchState = false;
+        this.turnsOn = { wasOn: Boolean(previousValue) };
         serviceManager.setCharacteristic(Characteristic.Brightness, brightness);
+        this.turnsOn = undefined;
       } else {
-        if (hexData) {await this.performSend(hexData);}
+        if (!hexData || await this.performSend(hexData)) {this.turnOffExclusives();}
 
         this.checkAutoOnOff();
       }
@@ -101,6 +120,9 @@ class LightAccessory extends SwitchAccessory {
 
       this.reset();
 
+      const wasOn = Boolean(state.switchState);
+      let ok = true;
+
       if (!state.switchState) {
 
         state.switchState = true;
@@ -108,7 +130,7 @@ class LightAccessory extends SwitchAccessory {
 
         if (on) {
           log(`${name} setHue: (turn on, wait ${onDelay}s)`);
-          await this.performSend(on);
+          ok = await this.performSend(on);
 
           log(`${name} setHue: (wait ${onDelay}s then send data)`);
           this.onDelayTimeoutPromise = delayForDuration(onDelay);
@@ -128,15 +150,20 @@ class LightAccessory extends SwitchAccessory {
         hexData = data[`hue${closest}`];
         log(`${name} setHue: (closest: hue${closest})`);
       }
-      await this.performSend(hexData);
+      ok = (await this.performSend(hexData)) && ok;
+      if (!ok) {this.codeFailed(wasOn);}
     });
   }
 
   async setBrightness () {
+    const turnsOn = this.turnsOn; // set when "on" is what sets the brightness
+
     await catchDelayCancelError(async () => {
-      const { config, data, host, log, name, state, logLevel, serviceManager } = this;
-      const { off, on } = data;
+      const { config, data, log, name, state, serviceManager } = this;
+      const { off, on } = data || {};
       const { onDelay } = config;
+      const wasOn = turnsOn ? turnsOn.wasOn : Boolean(state.switchState);
+      let ok = true;
 
       if (this.lastBrightness === state.brightness) {
 
@@ -160,7 +187,7 @@ class LightAccessory extends SwitchAccessory {
     
           if (on) {
             log(`${name} setBrightness: (turn on, wait ${onDelay}s)`);
-            await this.performSend(on);
+            ok = await this.performSend(on);
     
             log(`${name} setHue: (wait ${onDelay}s then send data)`);
             this.onDelayTimeoutPromise = delayForDuration(onDelay);
@@ -171,16 +198,28 @@ class LightAccessory extends SwitchAccessory {
         // Find brightness closest to the one requested
         const foundValues = this.dataKeys('brightness')
 
-        assert(foundValues.length > 0, `\x1b[31m[CONFIG ERROR] \x1b[33mbrightness\x1b[0m keys need to ne set. See the config-sample.json file for an example.`);
+        if (foundValues.length > 0) {
+          const closest = foundValues.reduce((prev, curr) => Math.abs(curr - state.brightness) < Math.abs(prev - state.brightness) ? curr : prev);
 
-        const closest = foundValues.reduce((prev, curr) => Math.abs(curr - state.brightness) < Math.abs(prev - state.brightness) ? curr : prev);
-        const hexData = data[`brightness${closest}`];
-    
-        log(`${name} setBrightness: (closest: ${closest})`);
-        await this.performSend(hexData);
+          log(`${name} setBrightness: (closest: ${closest})`);
+          ok = (await this.performSend(data[`brightness${closest}`])) && ok;
+        } else if (wasOn && !turnsOn) {
+          // A light with only on and off codes: it can be switched, but not dimmed
+          log(`\x1b[31m[CONFIG ERROR]\x1b[0m ${name} has no "brightnessNN" codes, so its brightness can't be changed.`);
+          noteMissing();
+        }
+
+        if (!ok) {
+          this.codeFailed(wasOn);
+          return;
+        }
+        if (!wasOn && state.switchState) {this.turnOffExclusives();}
       } else {
         log(`${name} setBrightness: (off)`);
-        await this.performSend(off);
+        if (!(await this.performSend(off))) {
+          this.lastBrightness = undefined;
+          return;
+        }
       }
 
       await this.checkAutoOnOff();

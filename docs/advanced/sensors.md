@@ -28,7 +28,17 @@ Which accessory supports which source:
 | RM2 / RM3 Pro | Temperature on some versions |
 | RM mini 3 | None |
 
-Without a sensor the accessory shows its last known value (0 at first) and never waits for one. Check what yours reports in the Homebridge UI **Accessories** page.
+Without a sensor the accessory never waits for one: see [no reading](#no-reading). Check what yours reports in the Homebridge UI **Accessories** page.
+
+## No reading
+
+A source can be unavailable: no sensor, the MQTT broker is offline or hasn't sent anything yet, the file is missing or doesn't contain a number. Then:
+
+- the accessory keeps its last known value;
+- automatic heating, cooling and humidifying don't act on it, only on a real reading;
+- if there has never been a reading, `temperatureSensor` and `humiditySensor` show *No Response* and the other accessories show 0.
+
+Before 0.4.1 a missing MQTT value counted as 0, which could turn the heating on, and a missing file stopped Homebridge.
 
 ## Options shared by all sources
 
@@ -60,7 +70,7 @@ Connect a DS18B20 to the Pi's GPIO, enable the 1-Wire interface, then set its ID
 
 ## A file
 
-Anything that can write a file can feed the temperature: a script, another integration, a cron job. The file contains either just a number:
+Anything that can write a file can feed the temperature: a script, another integration, a cron job. The file contains either just a number (which may be negative):
 
 ```
 23.5

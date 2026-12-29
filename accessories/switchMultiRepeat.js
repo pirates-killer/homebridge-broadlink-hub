@@ -1,7 +1,7 @@
 const ServiceManagerTypes = require('../helpers/serviceManagerTypes');
-const sendData = require('../helpers/sendData');
 const delayForDuration = require('../helpers/delayForDuration');
 const catchDelayCancelError = require('../helpers/catchDelayCancelError');
+const { codesOf } = require('../helpers/codes');
 
 const SwitchAccessory = require('./switch');
 
@@ -44,8 +44,8 @@ class SwitchMultiAccessory extends SwitchAccessory {
   checkStateWithPing() { }
 
   async setSwitchState(hexData) {
-    const { name, config, data, log, state } = this;
-    const { interval, pause, sendCount } = config;
+    const { config } = this;
+    const { interval } = config;
 
     if (!hexData) {
       this.checkAutoOnOff();
@@ -55,15 +55,16 @@ class SwitchMultiAccessory extends SwitchAccessory {
 
     await catchDelayCancelError(async () => {
       // Itterate through each hex config in the array
-      for (let index = 0; index < data.length; index++) {
-        const { pause } = data[index]
+      const steps = codesOf(hexData);
+      for (let index = 0; index < steps.length; index++) {
+        const { pause } = steps[index]
 
-        await this.performRepeatSend(data[index]);
+        await this.performRepeatSend(steps[index]);
 
         if (pause) {
           this.pauseTimeoutPromise = delayForDuration(pause);
           await this.pauseTimeoutPromise;
-        } else if (index < data.length - 1) {
+        } else if (index < steps.length - 1) {
           this.intervalTimeoutPromise = delayForDuration(interval);
           await this.intervalTimeoutPromise;
         }
@@ -74,21 +75,22 @@ class SwitchMultiAccessory extends SwitchAccessory {
   }
 
   async performRepeatSend(hexConfig) {
-    const { host, log, name, logLevel } = this;
-    const { data, sendCount } = hexConfig;
-    let { interval } = hexConfig;
-
-    interval = interval || 1;
+    const { data } = hexConfig;
+    const interval = hexConfig.interval || 1;
+    const sendCount = hexConfig.sendCount || 1;
+    const sends = [];
 
     // Itterate through each hex config in the array
     for (let index = 0; index < sendCount; index++) {
-      sendData({ host, hexData: data, log, name, logLevel });
+      sends.push(this.sendCode(data));
 
       if (index < sendCount - 1) {
         this.intervalTimeoutPromise = delayForDuration(interval);
         await this.intervalTimeoutPromise;
       }
     }
+
+    return (await Promise.all(sends)).every(Boolean);
   }
 
   setupServiceManager() {

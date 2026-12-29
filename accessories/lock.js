@@ -2,6 +2,7 @@ const delayForDuration = require('../helpers/delayForDuration');
 const BroadlinkRMAccessory = require('./accessory');
 const ServiceManagerTypes = require('../helpers/serviceManagerTypes');
 const catchDelayCancelError = require('../helpers/catchDelayCancelError')
+const { settle } = require('../helpers/guard');
 
 class LockAccessory extends BroadlinkRMAccessory {
 
@@ -18,7 +19,10 @@ class LockAccessory extends BroadlinkRMAccessory {
 
   reset () {
     super.reset();
+    this.stopMoving();
+  }
 
+  stopMoving () {
     // Clear existing timeouts
     if (this.lockingTimeoutPromise) {
       this.lockingTimeoutPromise.cancel();
@@ -36,21 +40,23 @@ class LockAccessory extends BroadlinkRMAccessory {
     }
   }
 
-  async setLockTargetState (hexData, currentState) {
-    const { host, log, name, logLevel } = this;
+  async setLockTargetState (hexData) {
+    const { log, name, state } = this;
+    const target = state.lockTargetState;
 
-    this.reset();
-    
+    // Stop a code sequence that is still going out. What the lock was already doing (locking,
+    // waiting to lock again) carries on until the new code is confirmed.
+    super.reset();
+
     // Send pre-determined hex data
-    await this.performSend(hexData);
+    // Not confirmed: the lock didn't move, so its current state stays as it is.
+    if (!(await this.performSend(hexData))) {return;}
 
-    catchDelayCancelError(async () => {
-      if (currentState === Characteristic.LockTargetState.SECURED) {
-        await this.unlock()
-      } else {
-        await this.lock()
-      }
-    })
+    this.stopMoving();
+
+    settle(log, `${name} setLockTargetState`, catchDelayCancelError(() => (
+      target === Characteristic.LockTargetState.SECURED ? this.lock() : this.unlock()
+    )));
   }
 
   async lock () {
@@ -82,8 +88,8 @@ class LockAccessory extends BroadlinkRMAccessory {
       this.autoLockTimeoutPromise = delayForDuration(autoLockDelay);
       await this.autoLockTimeoutPromise;
 
+      // Sends the lock code; the tile only shows "locked" if that worked
       serviceManager.setCharacteristic(Characteristic.LockTargetState, Characteristic.LockTargetState.SECURED);
-      this.lock()
     }
   }
   
@@ -115,7 +121,8 @@ class LockAccessory extends BroadlinkRMAccessory {
       props: {
         onData: lock,
         offData: unlock,
-        setValuePromise: this.setLockTargetState.bind(this)
+        setValuePromise: this.setLockTargetState.bind(this),
+        confirm: true
       }
     });
   }

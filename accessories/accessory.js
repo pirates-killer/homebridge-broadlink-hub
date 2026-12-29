@@ -5,6 +5,7 @@ const { HomebridgeAccessory } = require('../base');
 const sendData = require('../helpers/sendData');
 const delayForDuration = require('../helpers/delayForDuration');
 const catchDelayCancelError = require('../helpers/catchDelayCancelError');
+const { codesOf } = require('../helpers/codes');
 
 class BroadlinkRMAccessory extends HomebridgeAccessory {
 
@@ -61,8 +62,30 @@ class BroadlinkRMAccessory extends HomebridgeAccessory {
     if(this.config.disableLogs) {this.logLevel = 6;}  
   }
 
-  performSetValueAction ({ host, data, log, name, logLevel }) {
-    return sendData({ host, hexData: data, log, name, logLevel });
+  performSetValueAction ({ data }) {
+    return this.performSend(data);
+  }
+
+  /** Send one code. Resolves true if the BroadLink confirmed it; never rejects. */
+  async sendCode (hexData) {
+    const { host, log, name, logLevel } = this;
+
+    try {
+      return await sendData({ host, hexData, log, name, logLevel });
+    } catch (err) {
+      log(`\x1b[31m[ERROR]\x1b[0m ${name}: sending failed: ${err.message}`);
+      return false;
+    }
+  }
+
+  /**
+   * Mark the start of an action that a newer one can replace while it is still sending.
+   * Returns a function that tells whether this one is still the latest of its kind.
+   */
+  startAction (kind) {
+    this.latestAction = this.latestAction || {};
+    const action = this.latestAction[kind] = {};
+    return () => this.latestAction[kind] === action;
   }
   
   reset () {
@@ -78,52 +101,54 @@ class BroadlinkRMAccessory extends HomebridgeAccessory {
     }
   }
 
-  async performSend (data, actionCallback) {
-    const { logLevel, config, host, log, name } = this;
-
+  /**
+   * Send the code(s) of a config value, in any form (see helpers/codes.js). Resolves false if the
+   * BroadLink didn't confirm one of them, so callers don't show a state the device never got.
+   */
+  async performSend (data) {
     //Error catch
-    if(data === undefined){return}
+    if (data === undefined || data === null) {return true}
 
     // Awaited so the action knows whether the BroadLink confirmed it (the device already
     // queues codes, so this doesn't slow anything down).
-    if (typeof data === 'string') {
-      await sendData({ host, hexData: data, log, name, logLevel });
+    if (typeof data === 'string') {return this.sendCode(data);}
 
-      return;
-    }
+    let ok = true;
 
     await catchDelayCancelError(async () => {
       // Itterate through each hex config in the array
-      for (let index = 0; index < data.length; index++) {
-        const { pause } = data[index];
+      for (const step of codesOf(data)) {
+        if (!(await this.performRepeatSend(step))) {ok = false;}
 
-        await this.performRepeatSend(data[index], actionCallback);
-
-        if (pause) {
-          this.pauseTimeoutPromise = delayForDuration(pause);
+        if (step.pause) {
+          this.pauseTimeoutPromise = delayForDuration(step.pause);
           await this.pauseTimeoutPromise;
         }
       }
     });
+
+    return ok;
   }
 
-  async performRepeatSend (parentData, actionCallback) {
-    const { host, log, name, logLevel } = this;
-    const { data } = parentData;
-    let { interval, sendCount } = parentData;
+  async performRepeatSend (step) {
+    const { data } = step;
+    let { interval, sendCount } = step;
+    let ok = true;
 
     sendCount = sendCount || 1
     if (sendCount > 1) {interval = interval || 0.1;}
 
     // Itterate through each hex config in the array
     for (let index = 0; data && index < sendCount; index++) {
-      await sendData({ host, hexData: data, log, name, logLevel });
+      if (!(await this.sendCode(data))) {ok = false;}
 
       if (interval && index < sendCount - 1) {
         this.intervalTimeoutPromise = delayForDuration(interval);
         await this.intervalTimeoutPromise;
       }
     }
+
+    return ok;
   }
 }
 

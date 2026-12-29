@@ -13,6 +13,8 @@
 | `fanSpeedNN`, `swingToggle` | As for the [fan](accessories/fan.md?id=codes). |
 | `lockControls`, `unlockControls` | Child lock. |
 
+When it is turned on, the power code goes first and then the code for the mode.
+
 ## Options
 
 | Option | Default | Description |

@@ -1,8 +1,8 @@
 const ServiceManagerTypes = require('../helpers/serviceManagerTypes');
-const sendData = require('../helpers/sendData');
 const delayForDuration = require('../helpers/delayForDuration')
 const SwitchAccessory = require('./switch');
 const catchDelayCancelError = require('../helpers/catchDelayCancelError');
+const { codesOf } = require('../helpers/codes');
 
 class SwitchMultiAccessory extends SwitchAccessory {
 
@@ -35,7 +35,7 @@ class SwitchMultiAccessory extends SwitchAccessory {
   }
 
   async setSwitchState (hexData) {
-    const { config, host, log, name, state, logLevel } = this;
+    const { config } = this;
     const { interval } = config;
 
     if (!hexData) {
@@ -44,19 +44,21 @@ class SwitchMultiAccessory extends SwitchAccessory {
       return;
     }
     
+    const codes = codesOf(hexData);
+    const sends = [];
+
     await catchDelayCancelError(async () => { 
       // Itterate through each hex config in the array
-      for (let index = 0; index < hexData.length; index++) {
-        const currentHexData = hexData[index]
+      for (let index = 0; index < codes.length; index++) {
+        sends.push(this.sendCode(codes[index].data));
 
-        sendData({ host, hexData: currentHexData, log, name, logLevel });
-
-        if (index < currentHexData.length - 1) {
+        if (index < codes.length - 1) {
           this.intervalTimeoutPromise = delayForDuration(interval);
           await this.intervalTimeoutPromise;
         }
       }
     })
+    await Promise.all(sends);
 
     this.checkAutoOnOff();
   }

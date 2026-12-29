@@ -2,6 +2,40 @@
 
 All notable changes to this project are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] - 2026-12-29
+
+Fixes from Homebridge's review of the plugin, and from checking every accessory type for the same kinds of problem.
+
+### Fixed
+
+**A tile no longer shows a state the device never got**
+- Lock and garage door: when a code fails, HomeKit gets an error and the tile never changes to *locked* or *closed*. The same goes for automatic locking and closing. Unlocking during an automatic lock is no longer shown as *locked* afterwards, and neither is an unlocked lock after a restart with `resendDataAfterReload`.
+- Air conditioner, heater-cooler, humidifier, air purifier, blinds, lights, fan speed and TV input: the current state, position or speed only changes once the code is confirmed. A light or fan speed that failed is sent again on the next try.
+- An automatic "off" that fails (switch, outlet, light, TV, air conditioner) is tried again after `onDuration`.
+- Air purifier: shows *purifying* while on. It always showed *inactive*.
+
+**Codes that were not sent**
+- Air conditioner: codes learned on the settings page (saved as text) are sent. Before, only `{ "data": … }` was, while the log said the temperature was sent.
+- All accessories accept a code as text, as `{ "data": … }` or as a list of either.
+- Air conditioner: turning it on while the room was exactly at the target temperature sent nothing. So did changing from Auto to Cool with `preventResendHex`.
+- Heater-cooler: a temperature without a code is reported and goes back, instead of sending an empty code.
+
+**Homebridge no longer stops when**
+- a temperature has no code, or a temperature or humidity file is missing or unreadable;
+- automatic heating or cooling turns the air conditioner off, or you do shortly after it started;
+- a 1-Wire sensor is below zero, a blind has a duration of 0, or a light's `exclusives` isn't a list.
+
+**No reading is not 0 degrees**
+- With the MQTT broker offline, no message yet, or a message that isn't a number, accessories keep the last value. Automatic heating, cooling and humidifying only act on a real reading.
+- Sensors that never had a reading show *No Response* instead of 0. Files can contain negative temperatures.
+
+**Wrong or double codes**
+- Air purifier: `targetStateAuto` and `targetStateManual` were swapped. **If you swapped them in your config to make it work, swap them back.**
+- Heater-cooler without temperature codes: "on" was sent twice, which switched a toggle straight off again. A list as `on` code no longer grows with every use.
+- Air conditioner: the automatic "off" and, with `replaceAutoMode`, the "on" code were sent twice.
+- Humidifier: the power code goes before the mode code.
+- Learn buttons answer HomeKit when no BroadLink is found.
+
 ## [0.4.0] - 2026-12-26
 
 ### Added

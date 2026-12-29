@@ -1,7 +1,7 @@
 const { getDevice } = require('./getDevice');
+const { refuse } = require('./learnData');
 
 let closeClient = null;
-let isClosingClient = false;
 let timeout = null;
 let getDataTimeout = null;
 let getDataTimeout2 = null;
@@ -11,19 +11,15 @@ let currentDevice
 
 const stop = (log, device, logLevel) => {
   // Reset existing learn requests
-  if (!closeClient || isClosingClient) {return;}
+  if (!closeClient) {return;}
 
-  isClosingClient = true;
+  // At once: a new session may start before the device has answered
+  closeClient();
+  closeClient = null;
 
   if (currentDevice) {currentDevice.cancelLearn();}
 
-  setTimeout(() => {
-    closeClient();
-    closeClient = null;
-    isClosingClient = false;
-
-    if (log) {log(`\x1b[35m[INFO]\x1b[0m Scan RF (stopped)`);}
-  }, 500)
+  if (log) {log(`\x1b[35m[INFO]\x1b[0m Scan RF (stopped)`);}
 
   if(this.initalDebug !== undefined && currentDevice) {currentDevice.debug = this.initalDebug;}
 }
@@ -34,14 +30,14 @@ const start = (host, callback, turnOffCallback, log, disableTimeout, logLevel) =
   // Get the Broadlink device
   const device = getDevice({ host, log, learnOnly: true })
   if (!device) { 
-    return log(`\x1b[35m[INFO]\x1b[0m Learn Code (Couldn't learn code, device not found)`);
+    return refuse(log, callback, `Learn Code (Couldn't learn code, device not found)`);
   }
 
   this.initalDebug = device.debug;
   if (logLevel <=1) {device.debug = true;}
 
-  if (!device.enterLearning) {return log(`\x1b[31m[ERROR]\x1b[0m Learn Code (IR/RF learning not supported for device at ${host})`);}
-  if (!device.enterRFSweep) {return log(`\x1b[31m[ERROR]\x1b[0m Scan RF (RF learning not supported for device (${device.type}) at ${host})`);}
+  if (!device.enterLearning) {return refuse(log, callback, `Learn Code (IR/RF learning not supported for device at ${host})`);}
+  if (!device.enterRFSweep) {return refuse(log, callback, `Scan RF (RF learning not supported for device (${device.type}) at ${host})`);}
 
   currentDevice = device
 
@@ -136,6 +132,8 @@ const start = (host, callback, turnOffCallback, log, disableTimeout, logLevel) =
     device.cancelLearn()
 
     setTimeout(() => {
+      if (!closeClient) {return;} // switched off meanwhile
+
       log('\x1b[35m[INFO]\x1b[0m Scan RF (stopped - 60s timeout)');
       closeClient();
 

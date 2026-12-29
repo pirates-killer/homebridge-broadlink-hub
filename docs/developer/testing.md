@@ -15,12 +15,15 @@ npm run test:e2e -- <storage-dir> --bench
 | `test/protocol.test.js` | Packet codec against python-broadlink vectors; RMDevice against the simulator: acknowledgements, re-login after reboot, no double send, retries with the same counter, ordering, `sendGap`, stale-reply rejection, adaptive timeout, keepalive, hostnames, startup queueing, probe resends |
 | `test/ui-server.test.js` | The settings backend driven over IPC like the Homebridge UI does: probe, scan, code conversion, test send, IR and RF learning with events, cancel |
 | `test/persistence.test.js` | State files written by node-persist 2 (the old plugin) read and written back in the same format |
+| `test/failedState.test.js` | No accessory shows a state the BroadLink didn't confirm: failed codes, failed automatic locking / closing / off, quick taps |
+| `test/airConditionerCodes.test.js` | Every way to write a code, missing codes, mode changes (AC and heater-cooler) |
+| `test/readings.test.js` | Missing files, offline MQTT, non-numbers and negative values never count as 0 or start heating |
 | `test/package.test.js` | Packs the plugin like `npm publish`, unpacks it alone, loads it, and checks every relative import targets a shipped file |
 | legacy suites | Accessory behaviour inherited from homebridge-broadlink-rm (tests that also fail on its last release are listed in `test/known-legacy-failures.js` and skipped) |
 
 The RM simulator (`test/sim/rmSimulator.js`) answers like a real RM over UDP and has knobs for failure modes: `dropNext` (request lost), `muteNext` (reply lost after executing), `replyDelay`, `reboot()` (session lost → −7), `locked`, `dropHellos`, `learnDelay` / `frequencyDelay` (simulated button presses), `sensor`. Run it standalone with `node test/sim/rmSimulator.js 47123`.
 
-`test:e2e` boots real Homebridge with the `config.json` in `<storage-dir>` against the RM simulator. The config's first `hosts` entry must point at `127.0.0.1:<port>`, and the bridge should be bound to `lo`. It drives switches, fan, AC and TV over HAP, power-cycles the simulated RM, fails on any Homebridge/HAP warning, and with `--bench` prints tap-to-code latency.
+`test:e2e` boots real Homebridge with the `config.json` in `<storage-dir>` against the RM simulator. The config's first `hosts` entry must point at `127.0.0.1:<port>`, and the bridge should be bound to `lo`. It drives switches, fan, AC, lock (including a code the RM doesn't confirm) and TV over HAP, power-cycles the simulated RM, fails on any Homebridge/HAP warning, and with `--bench` prints tap-to-code latency.
 
 ## 2. Settings page in a browser
 

@@ -147,6 +147,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(`AC "${acCfg.name}" OFF sends the off code`, acCfg.data.off ? off.includes(acCfg.data.off.data || acCfg.data.off) : off.length > 0, off.map((c) => c.slice(0, 16)));
     }
 
+    // Lock: an unconfirmed code is an error for HomeKit, and never shows "locked"
+    const lockCfg = platform.accessories.find((a) => a.type === 'lock');
+    if (lockCfg) {
+      const acc = find(lockCfg.name);
+      const target = charOf(acc, '1E');
+      const current = charOf(acc, '1D');
+      const write = (value) => hap('PUT', '/characteristics', { characteristics: [{ aid: acc.aid, iid: target.iid, value }] });
+      const read = async () => (await hap('GET', `/characteristics?id=${acc.aid}.${target.iid},${acc.aid}.${current.iid}`)).body.characteristics.map((c) => c.value);
+      const unlock = await write(0);
+      await sleep(1300);
+      check(`lock "${lockCfg.name}" unlocks`, unlock.status === 204 && String(await read()) === '0,0', { status: unlock.status, state: await read() });
+      sim.muteNext = 1;
+      const refused = await write(1);
+      sim.muteNext = 0;
+      await sleep(1300);
+      check(`lock "${lockCfg.name}": HomeKit gets an error for an unconfirmed code`, refused.status !== 204 && refused.body.characteristics[0].status === -70402, refused);
+      check(`lock "${lockCfg.name}" still shows unlocked`, String(await read()) === '0,0', await read());
+      const locked = await write(1);
+      await sleep(1300);
+      check(`lock "${lockCfg.name}" locks when confirmed`, locked.status === 204 && String(await read()) === '1,1', { status: locked.status, state: await read() });
+    }
+
     if (process.argv.includes('--bench')) {
       const pct = (arr, q) => {if (!arr.length) {return null;} const v = [...arr].sort((x, y) => x - y); return +v[Math.min(v.length - 1, Math.floor(v.length * q))].toFixed(1);};
       const timeCode = async (acc, type, value) => {

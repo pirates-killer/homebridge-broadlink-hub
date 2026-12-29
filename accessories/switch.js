@@ -124,6 +124,12 @@ class SwitchAccessory extends BroadlinkRMAccessory {
     }
   }
 
+  // An on or off code failed and the switch shows what it was: (re)start the timers for that
+  // state, so an automatic "off" that didn't get through is tried again.
+  afterRevert (propertyName) {
+    if (propertyName === 'switchState') {this.checkAutoOnOff();}
+  }
+
   async checkPingGrace () {
     await catchDelayCancelError(async () => {
       const { config, log, name, state, serviceManager } = this;

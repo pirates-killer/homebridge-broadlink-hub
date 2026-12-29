@@ -7,6 +7,7 @@ const delayForDuration = require('../helpers/delayForDuration');
 const ServiceManagerTypes = require('../helpers/serviceManagerTypes');
 const catchDelayCancelError = require('../helpers/catchDelayCancelError');
 const { getDevice } = require('../helpers/getDevice');
+const { getHap } = require('../helpers/hap');
 const AirconAccessory = require('./aircon');
 
 class TemperatureSensorAccessory extends AirconAccessory {
@@ -34,11 +35,16 @@ class TemperatureSensorAccessory extends AirconAccessory {
       config.noHumidity = false;
     }
 
-    state.firstTemperatureUpdate = true;
   }
 
-  reset () {
-    super.reset();
+  reset (options) {
+    super.reset(options);
+  }
+
+  // A sensor without a reading says so ("No Response"): 0 degrees could set off an automation
+  noTemperatureYet () {
+    const { HapStatusError, HAPStatus } = getHap();
+    return { error: new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE) };
   }
 
   getBatteryAlert (callback) {

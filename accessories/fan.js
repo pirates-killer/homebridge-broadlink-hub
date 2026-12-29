@@ -192,12 +192,23 @@ class FanAccessory extends BroadlinkRMAccessory {
 
       if (this.speedSettleTimer) {
         this.lastFanSpeed = undefined; // the waiting speed must go out, it now also turns the fan on
+        this.turnsOnWithSpeed = { previousValue };
         return;
       }
       this.turnedOnAt = Date.now();
     }
 
-    if (hexData) {await this.performSend(hexData);}
+    if (hexData && !(await this.performSend(hexData))) {
+      this.turnedOnAt = undefined; // not on: a speed with the same code must still go out
+      return false;
+    }
+
+    return true;
+  }
+
+  // See switch.js
+  afterRevert(propertyName) {
+    if (propertyName === 'switchState') {this.checkAutoOnOff();}
   }
 
   /**
@@ -222,25 +233,51 @@ class FanAccessory extends BroadlinkRMAccessory {
   }
 
   cancelPendingSpeed() {
+    this.turnsOnWithSpeed = undefined;
     if (this.speedSettleTimer) {
       clearTimeout(this.speedSettleTimer);
       this.speedSettleTimer = null;
     }
   }
 
-  async setFanSpeed(hexData) {
-    const { config } = this;
+  async setFanSpeed(hexData, previousValue) {
+    const { config, state } = this;
+
+    // While the slider moves: the speed before it started moving, and whether the fan was off
+    const speedBefore = this.speedSettleTimer ? this.speedBefore : previousValue;
+    const turnsOn = this.turnsOnWithSpeed;
 
     this.cancelPendingSpeed();
 
-    if (!config.speedSettle) {return this.sendFanSpeed();}
+    if (!config.speedSettle) {
+      await this.sendFanSpeed();
+      return;
+    }
 
+    this.speedBefore = speedBefore;
+    this.turnsOnWithSpeed = turnsOn;
     this.speedSettleTimer = setTimeout(() => {
       this.speedSettleTimer = null;
-      this.sendFanSpeed().catch((err) => this.log(`${this.name} setFanSpeed error: ${err.message}`));
+      this.sendSettledSpeed(state.fanSpeed, speedBefore)
+        .catch((err) => this.log(`${this.name} setFanSpeed error: ${err.message}`));
     }, config.speedSettle * 1000);
   }
 
+  /** HomeKit got its answer when the slider moved, so a failure is shown from here. */
+  async sendSettledSpeed(fanSpeed, speedBefore) {
+    const { state } = this;
+    const turnsOn = this.turnsOnWithSpeed;
+    this.turnsOnWithSpeed = undefined;
+
+    if ((await this.sendFanSpeed()) !== false) {return;}
+
+    const notConfirmed = { sent: 1, failed: 1 };
+    this.afterSend({ propertyName: 'fanSpeed' }, fanSpeed, speedBefore, notConfirmed);
+    // This speed was also what had to start the fan
+    if (turnsOn && state.switchState) {this.afterSend({ propertyName: 'switchState' }, state.switchState, turnsOn.previousValue, notConfirmed);}
+  }
+
+  /** Resolves false if the BroadLink didn't confirm the speed code. */
   async sendFanSpeed() {
     let hexData;
     const { config, data, log, state, name, logLevel } = this;
@@ -306,9 +343,14 @@ class FanAccessory extends BroadlinkRMAccessory {
       }
     }
 
+    const previousSpeed = this.lastFanSpeed;
     this.lastFanSpeed = closest;
 
-    if (!this.justSentAsOn(hexData)) {await this.performSend(hexData);}
+    if (!this.justSentAsOn(hexData) && !(await this.performSend(hexData))) {
+      // The fan didn't change: the same speed must go out again on the next try
+      if (this.lastFanSpeed === closest) {this.lastFanSpeed = previousSpeed;}
+      return false;
+    }
 
     this.checkAutoOnOff();
   }

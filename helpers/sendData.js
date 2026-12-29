@@ -35,7 +35,13 @@ const sendData = async ({ host, hexData, log, name, logLevel }) => {
     return false;
   }
 
-  const ok = await device.sendData(Buffer.from(hexData, 'hex'), logLevel, hexData);
+  const code = Buffer.from(hexData, 'hex');
+  if (!code.length && !device.isUnitTestDevice) {
+    log(`\x1b[31m[ERROR] \x1b[0m${name} sendData ("${hexData}" is not a BroadLink code, nothing was sent)`);
+    return false;
+  }
+
+  const ok = await device.sendData(code, logLevel, hexData);
   if (logLevel <= 2) {log(`${name} sendHex (${device.host.address}; ${device.host.macAddress}) ${hexData}${ok === false ? ' [not acknowledged]' : ''}`);}
   return ok !== false;
 };
