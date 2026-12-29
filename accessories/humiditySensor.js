@@ -54,6 +54,10 @@ class HumiditySensorAccessory extends HumidifierAccessory {
     if (!config.isUnitTest) {setInterval(guard(this.log, `${this.name} humidity update`, this.updateHumidityUI.bind(this)), config.humidityUpdateFrequency * 1000)}
   }
 
+  needsBroadlink () {
+    return !this.config.mqttURL && !this.config.humidityFilePath;
+  }
+
   // A sensor without a reading says so ("No Response"): 0 % could set off an automation
   noHumidityYet () {
     const { HapStatusError, HAPStatus } = getHap();

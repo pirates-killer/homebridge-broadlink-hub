@@ -27,7 +27,7 @@ Each device in the list shows a live status badge:
 | **locked in BroadLink app** | It answers but refuses control. [Unlock it](guide/requirements.md?id=unlock-the-device). |
 | **not answering** | Wrong IP address, powered off, or on another network. |
 
-?> **Why add devices at all?** Without any devices listed, the plugin searches the network every time Homebridge starts. Listing them makes startup faster and works on networks that block discovery. You can add several BroadLinks; each accessory chooses which one to use.
+?> **Why add devices at all?** Without any devices listed, the plugin searches the network when Homebridge starts, and goes on until it has found your BroadLink. Listing them makes startup faster and works on networks that block discovery. You can add several BroadLinks; each accessory chooses which one to use.
 
 ## 2. Add an accessory
 

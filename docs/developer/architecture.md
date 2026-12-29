@@ -41,7 +41,7 @@ HomeKit never waits for the BroadLink: the characteristic callback returns immed
 
 ## Device lifecycle
 
-1. **Registration.** `platform.js` calls `broadlink.addManualHost()` for each `hosts` entry (probe → real type and MAC → `RMDevice`), or `discover()` / `discoverOnce()` for automatic discovery.
+1. **Registration.** `platform.js` calls `broadlink.addManualHost()` for each `hosts` entry (probe → real type and MAC → `RMDevice`), or `search()` (`helpers/getDevice.js`) uses `discover()` / `discoverOnce()`: often at first, then every 30 s while a device is missing or not responding. A device found at a new address is moved there (`moveTo`); a listed one that did not answer is asked again what it is (`_identifyLater`).
 2. **`deviceAdded`** is emitted immediately: the device is usable and commands queue behind the first login.
 3. **Login** (`_authLoop`) retries with exponential backoff (1 s → 60 s) until it succeeds; `deviceReady` is emitted once.
 4. **Keepalive** every 30 s while idle: an authenticated sensor query. Auth errors trigger a re-login inside `rmCommand`; timeouts mark the session stale and count towards *not responding* (3 misses).
