@@ -17,6 +17,7 @@ npm run test:e2e -- <storage-dir> --bench
 | `test/persistence.test.js` | State files written by node-persist 2 (the old plugin) read and written back in the same format |
 | `test/failedState.test.js` | No accessory shows a state the BroadLink didn't confirm: failed codes, failed automatic locking / closing / off, quick taps |
 | `test/airConditionerCodes.test.js` | Every way to write a code, missing codes, mode changes (AC and heater-cooler) |
+| `test/lateDevice.test.js` | The BroadLink starts later than Homebridge, or comes back at another address; locks and garage doors without a code |
 | `test/readings.test.js` | Missing files, offline MQTT, non-numbers and negative values never count as 0 or start heating |
 | `test/package.test.js` | Packs the plugin like `npm publish`, unpacks it alone, loads it, and checks every relative import targets a shipped file |
 | legacy suites | Accessory behaviour inherited from homebridge-broadlink-rm (tests that also fail on its last release are listed in `test/known-legacy-failures.js` and skipped) |

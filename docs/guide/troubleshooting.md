@@ -13,8 +13,10 @@ For more detail set **Log detail → Debug** in the plugin settings, save and re
 | Symptom in the log / page | Cause and fix |
 | --- | --- |
 | *Find devices* finds nothing | Homebridge and the BroadLink are on different networks, or the device is off. Add it by IP address. |
+| `… found on the network yet` and tiles show *No Response* | Homebridge started before the BroadLink or the router (after a power cut), or the BroadLink is off. The search goes on by itself, no restart needed. If it stays like this, check its power and Wi-Fi. |
+| `Found a BroadLink … that is not an RM remote` | A plug, bulb or other product. Only the RM remotes are supported; nothing to do. |
 | `… is locked. Turn off "Lock device" in the BroadLink app` | [Unlock the device](guide/requirements.md?id=unlock-the-device). |
-| `… did not answer discovery; using configured flags` | The device didn't answer at the configured IP. Check the address, give it a DHCP reservation, and make sure no firewall blocks UDP port 80 to the BroadLink. |
+| `… did not answer discovery; using configured flags` | The device didn't answer at the configured IP. Check the address, give it a DHCP reservation, and make sure no firewall blocks UDP port 80 to the BroadLink. If it was only starting up, the log says `answers now` a moment later. |
 | `Ignoring unknown Broadlink device type 0x….` | A BroadLink the plugin doesn't know. If it's an RM, add it by IP address and set *RM4 family* / *Has RF*. Please [open an issue](https://github.com/pirates-killer/homebridge-broadlink-hub/issues) with the type code. |
 | `Broadlink RM device at … is not responding` | It stopped answering (power, Wi-Fi). The plugin keeps checking and logs `reachable again` when it's back; nothing to do. |
 

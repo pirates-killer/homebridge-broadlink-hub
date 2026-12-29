@@ -6,7 +6,7 @@
   const hb = window.homebridge;
   const $ = (id) => document.getElementById(id);
   const clone = (o) => JSON.parse(JSON.stringify(o));
-  const DEFAULT = { platform: 'BroadlinkRM', name: 'BroadLink Hub', hideLearnButton: true, hideScanFrequencyButton: true, hosts: [], accessories: [] };
+  const DEFAULT = { platform: 'BroadlinkRM', name: 'BroadLink Hub', hideLearnButton: true, hideScanFrequencyButton: true, accessories: [] };
 
   // ---------------------------------------------------------------- helpers
 
@@ -91,7 +91,7 @@
   function renderHosts() {
     const table = clear($('bh-hosts'));
     if (!hosts().length) {
-      table.append(h('tr', {}, h('td', {}, 'No devices added yet: Homebridge will look for them automatically when it starts. Add them here for a faster, more reliable start.')));
+      table.append(h('tr', {}, h('td', {}, 'No devices added yet: Homebridge looks for them automatically. Add them here for a faster, more reliable start.')));
       return;
     }
     table.append(h('tr', {}, h('th', {}, 'Device'), h('th', {}, 'IP address'), h('th', {}, 'MAC'), h('th', {}, '')));
@@ -108,6 +108,7 @@
         h('td', {}, h('code', {}, x.mac || '')),
         h('td', { class: 'bh-actions' }, removeButton(async () => {
           cfg.hosts = hosts().filter((_, j) => j !== i);
+          if (!cfg.hosts.length) {delete cfg.hosts;} // none listed: found automatically
           await commit();
         }))));
       if (!st) {

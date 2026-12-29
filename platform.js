@@ -171,7 +171,8 @@ const BroadlinkRMPlatform = class extends HomebridgePlatform {
       if (config[k] !== undefined) {deviceOptions[k] = config[k];}
     }
 
-    if (!hosts) {
+    // An empty list is what the settings page left behind without devices: search, as it says
+    if (!hosts || (Array.isArray(hosts) && !hosts.length)) {
       if (logLevel <=2) {log(`\x1b[35m[INFO]\x1b[0m Automatically discovering Broadlink RM devices.`)}
       discoverDevices(true, log, logLevel, config.deviceDiscoveryTimeout, deviceOptions);
       return;

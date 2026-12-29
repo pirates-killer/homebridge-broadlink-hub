@@ -41,6 +41,11 @@ class TemperatureSensorAccessory extends AirconAccessory {
     super.reset(options);
   }
 
+  needsBroadlink () {
+    const { mqttURL, temperatureFilePath, w1DeviceID, pseudoDeviceTemperature } = this.config;
+    return !mqttURL && !temperatureFilePath && !w1DeviceID && pseudoDeviceTemperature === undefined;
+  }
+
   // A sensor without a reading says so ("No Response"): 0 degrees could set off an automation
   noTemperatureYet () {
     const { HapStatusError, HAPStatus } = getHap();

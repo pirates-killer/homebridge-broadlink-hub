@@ -20,6 +20,8 @@
 
 ?> HomeKit asks for confirmation (and Face ID / passcode for remote access) before unlocking, like for any lock.
 
+A tap without a code for it gives an error and changes nothing. The exception is a lock that locks by itself: leave out `lock` and set `autoLockDelay` to the time it takes.
+
 ## When a code doesn't get through
 
 If the BroadLink doesn't confirm the code, the Home app gets an error and the lock keeps showing what it was; it never shows *locked* for a code that failed. This also goes for `autoLockDelay`: the lock then stays *unlocked*, with a warning in the log.

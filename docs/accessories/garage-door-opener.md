@@ -21,6 +21,8 @@
 | `openCloseDuration` | `8` | Sets both at once (used when `openDuration` / `closeDuration` aren't set). |
 | `autoCloseDelay` | — | Seconds after opening to close automatically (sends `close`). Not set = never auto-closes. |
 
+A tap without a code for it gives an error and changes nothing. The exception is a door that closes by itself: leave out `close` and set `autoCloseDelay` to the time it takes.
+
 ## When a code doesn't get through
 
 If the BroadLink doesn't confirm the code, the Home app gets an error and the door keeps showing what it was; it never shows *closed* for a code that failed. This also goes for `autoCloseDelay`: the door then stays *open*, with a warning in the log.

@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.4.2] - 2026-12-29
+
+More from Homebridge's review: what happens after a power cut, when Homebridge is ready before the router and the BroadLink.
+
+### Fixed
+- **The search for the BroadLink goes on until it is found.** It used to end after a minute, and then nothing worked until Homebridge was restarted.
+- **Accessories show *No Response* while their BroadLink has not been found**, not the state from last time. Sensors that read from a file or MQTT don't need one and keep working.
+- A BroadLink that comes back with **another IP address** is found there (automatic search).
+- A BroadLink in the device list that **starts later than Homebridge** was treated as the wrong model until a restart, if its *RM4* and *RF* flags weren't set.
+- An empty device list (`"hosts": []`), which the settings page saved for new users, switched the automatic search off.
+- Lock and garage door: a tap **without a code** for it gives an error instead of showing *locked* or *closed*. One that locks or closes by itself (`autoLockDelay` / `autoCloseDelay` without a code) works as before.
+
+### Added
+- The log says so when it finds a BroadLink product that is not an RM remote. Those are not supported.
+
 ## [0.4.1] - 2026-12-29
 
 Fixes from Homebridge's review of the plugin, and from checking every accessory type for the same kinds of problem.

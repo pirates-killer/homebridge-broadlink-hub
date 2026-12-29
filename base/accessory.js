@@ -2,6 +2,8 @@ const persistentState = require('./helpers/persistentState');
 const { trackSends } = require('../helpers/sendTracking');
 const { getDevice } = require('../helpers/getDevice');
 const { getHap } = require('../helpers/hap');
+
+const NOT_FOUND = 'has not been found on the network yet';
 let mqtt; // loaded on first use: only accessories with mqttURL need it
 
 const addSaveProxy = (name, target, saveFunc) => {
@@ -98,10 +100,17 @@ class HomebridgeAccessory {
     })
   }
 
-  /** Why this accessory's BroadLink can't be used now (locked, not responding), or null. */
+  /** Without codes, or with a sensor of another source, there is nothing it needs a BroadLink for. */
+  needsBroadlink() {
+    return Boolean(this.data);
+  }
+
+  /** Why this accessory's BroadLink can't be used now (not found, locked, not responding), or null. */
   unavailableReason() {
-    const device = this.config.isUnitTest && !this.host ? null : getDevice({ host: this.host });
-    const why = device && typeof device.availability === 'function' ? device.availability() : null;
+    if ((this.config.isUnitTest && !this.host) || !this.needsBroadlink()) {return null;}
+    const device = getDevice({ host: this.host });
+    if (!device) {return NOT_FOUND;} // logged once for all accessories (helpers/getDevice.js)
+    const why = typeof device.availability === 'function' ? device.availability() : null;
 
     const before = this._unavailableWhy || null;
     if (why !== before) {

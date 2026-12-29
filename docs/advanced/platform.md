@@ -6,14 +6,14 @@
 | --- | --- | --- |
 | `platform` | — | **Required.** Must be `BroadlinkRM`. |
 | `name` | `BroadlinkRM` | Name used in the Homebridge log. |
-| `hosts` | none | Your BroadLink devices, see [below](advanced/platform.md?id=hosts). Without it the plugin discovers devices automatically at startup. |
+| `hosts` | none | Your BroadLink devices, see [below](advanced/platform.md?id=hosts). Without it (or with an empty list) the plugin finds devices automatically. |
 | `accessories` | `[]` | The accessories, see the [reference](accessories/README.md). |
 | `logLevel` | `info` | `trace`, `debug`, `info`, `warning`, `error`, `critical` or `none`. Applies to device handling and discovery; accessories have their own `logLevel`. |
 | `debug` | `false` | Shortcut for `logLevel: debug`. |
 | `disableLogs` | `false` | Shortcut for `logLevel: none`. |
 | `hideLearnButton` | `false` | Don't add the "Learn" switch to the Home app (set by the settings page; it replaces the switch). |
 | `hideScanFrequencyButton` | `false` | Don't add the "Scan Frequency" (RF learning) switch. |
-| `deviceDiscoveryTimeout` | `60` | Seconds to keep broadcasting discovery when no `hosts` are set. A one-off subnet sweep also runs at startup. |
+| `deviceDiscoveryTimeout` | `60` | How long to search often (every 2 seconds) after the start when no `hosts` are set. While a BroadLink is missing the search goes on after that, every 30 seconds. |
 | `timeout`, `retries`, `sendGap` | see [below](advanced/platform.md?id=connection-options) | Connection options for all devices. Each `hosts` entry can override them. |
 | `hideWelcomeMessage` | — | Accepted for compatibility; there is no banner any more. |
 

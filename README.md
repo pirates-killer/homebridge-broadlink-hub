@@ -9,6 +9,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/homebridge-broadlink-hub"><img src="https://img.shields.io/npm/v/homebridge-broadlink-hub?label=npm&color=5b4fd6" alt="npm version"></a>
   <a href="https://www.npmjs.com/package/homebridge-broadlink-hub"><img src="https://img.shields.io/npm/dt/homebridge-broadlink-hub?color=5b4fd6" alt="downloads"></a>
+  <a href="https://github.com/homebridge/plugins/wiki/Certified-by-Homebridge"><img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/homebridge/plugins/latest/assets/badges/homebridge-broadlink-hub.json&style=flat&logo=homebridge&logoColor=white&label=" alt="certified-by-homebridge"></a>
   <a href="https://github.com/pirates-killer/homebridge-broadlink-hub/actions/workflows/build.yml"><img src="https://github.com/pirates-killer/homebridge-broadlink-hub/actions/workflows/build.yml/badge.svg" alt="build"></a>
   <img src="https://img.shields.io/badge/homebridge-1.8%20%7C%202.x-491F59" alt="Homebridge 1.8 and 2.x">
   <a href="https://github.com/pirates-killer/homebridge-broadlink-hub/blob/main/LICENSE"><img src="https://img.shields.io/github/license/pirates-killer/homebridge-broadlink-hub" alt="license"></a>
@@ -16,12 +17,12 @@
 
 <p align="center"><b><a href="https://pirates-killer.github.io/homebridge-broadlink-hub/">Guide</a></b> · <a href="https://github.com/pirates-killer/homebridge-broadlink-hub/blob/main/CHANGELOG.md">Changelog</a> · <a href="https://github.com/pirates-killer/homebridge-broadlink-hub/issues">Report a problem</a></p>
 
-Control your TV, air conditioner, fans, lights, blinds and anything else with an IR or RF remote from the Apple Home app and Siri, through a BroadLink RM (RM mini 3, RM Pro, RM4 mini, RM4 Pro and relatives).
+Control your TV, air conditioner, fans, lights, blinds and anything else with an IR or RF remote from the Apple Home app and Siri, through a BroadLink RM (RM mini 3, RM Pro, RM4 mini, RM4 Pro and relatives). It is for the RM remotes only: BroadLink plugs, bulbs and other products are not supported.
 
 - **Set up in the Homebridge UI.** Find your BroadLink, add accessories, and learn each code by pointing your remote at it. No JSON editing and no reading log files. You can also paste codes from Home Assistant / SmartIR (base64) or Pronto.
 - **Fast.** In our tests, a tap in the Home app reaches the BroadLink in about 2 ms of plugin time. Commands wait for the device's acknowledgement, and the timeout learns your network's real round trip.
 - **Reliable.** If the BroadLink reboots, the plugin logs back in before your next tap. Locked devices are reported clearly. Commands sent while Homebridge is still starting are queued instead of dropped.
-- **Finds devices on tricky Wi-Fi.** When the network blocks discovery broadcasts, it asks every address on your subnet directly.
+- **Finds devices on tricky Wi-Fi.** When the network blocks discovery broadcasts, it asks every address on your subnet directly. After a power cut it keeps looking until your BroadLink is back.
 - **Drop-in successor to [homebridge-broadlink-rm](https://github.com/kiwi-cam/homebridge-broadlink-rm).** Same config, same accessories in the Home app (rooms, scenes and automations stay), same saved state.
 - **Local only.** No BroadLink cloud account, two runtime dependencies, Homebridge 1.8+ and 2.x, Node 20–26.
 

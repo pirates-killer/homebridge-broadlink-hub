@@ -37,9 +37,9 @@ The settings page is easier: pick the device under **Learn / test with**.
 
 | | Automatic discovery (no `hosts`) | `hosts` listed |
 | --- | --- | --- |
-| Startup | Broadcasts for `deviceDiscoveryTimeout` seconds (default 60) plus a one-off subnet sweep | Asks only the listed devices |
+| Startup | Searches every 2 seconds for `deviceDiscoveryTimeout` seconds (default 60), then every 30 seconds while a BroadLink is missing (every address of the subnet once a minute) | Asks only the listed devices, until they answer |
 | Networks that drop broadcasts | Found by the sweep (same /22 or smaller subnet only) | Always works |
-| Device changes IP | Found again automatically (use MACs as `host`) | Update the address (or give it a DHCP reservation) |
+| Device changes IP | Found again automatically once it stops answering at the old one | Update the address (or give it a DHCP reservation) |
 | Devices on another subnet / VLAN | Not found | Works if routed |
 
 ## Running as a child bridge

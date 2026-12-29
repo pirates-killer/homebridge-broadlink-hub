@@ -3,6 +3,8 @@ const BroadlinkRMAccessory = require('./accessory');
 const ServiceManagerTypes = require('../helpers/serviceManagerTypes');
 const catchDelayCancelError = require('../helpers/catchDelayCancelError');
 const { settle } = require('../helpers/guard');
+const { hasCode } = require('../helpers/codes');
+const { noteMissing } = require('../helpers/sendTracking');
 
 class GarageDoorOpenerAccessory extends BroadlinkRMAccessory {
 
@@ -34,9 +36,21 @@ class GarageDoorOpenerAccessory extends BroadlinkRMAccessory {
     }
   }
 
+  /** Nothing to send, so nothing happens: say so instead of showing it. */
+  noCode (key) {
+    this.log(`\x1b[31m[CONFIG ERROR]\x1b[0m ${this.name} has no "${key}" code.`);
+    noteMissing();
+  }
+
   async setDoorTargetState (hexData, previousValue) {
     const { log, name, state, serviceManager } = this;
     const target = state.doorTargetState;
+
+    // Only a door that closes by itself ("autoCloseDelay" without a close code) moves without a code
+    if (!hasCode(hexData) && !this.closesItself) {
+      this.noCode(target === Characteristic.TargetDoorState.OPEN ? 'open' : 'close');
+      return;
+    }
 
     // Stop a code sequence that is still going out. What the door was already doing (moving,
     // waiting to close) carries on until the new code is confirmed.
@@ -84,7 +98,9 @@ class GarageDoorOpenerAccessory extends BroadlinkRMAccessory {
     await this.autoCloseTimeoutPromise;
 
     // Sends the close code; the tile only shows "closed" if that worked
+    this.closesItself = true;
     serviceManager.setCharacteristic(Characteristic.TargetDoorState, Characteristic.TargetDoorState.CLOSED);
+    this.closesItself = false;
   }
 
   async close () {
@@ -107,6 +123,11 @@ class GarageDoorOpenerAccessory extends BroadlinkRMAccessory {
   async setLockTargetState (hexData) {
     const { log, name, state, serviceManager } = this;
     const target = state.lockTargetState;
+
+    if (!hasCode(hexData)) {
+      this.noCode(target ? 'lock' : 'unlock');
+      return;
+    }
 
     // Not confirmed: the lock's current state stays as it is
     if (!(await this.performSend(hexData))) {return;}

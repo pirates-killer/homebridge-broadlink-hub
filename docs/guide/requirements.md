@@ -5,6 +5,7 @@
 | | |
 | --- | --- |
 | **A BroadLink RM** | An RM mini 3, RM Pro / Pro+, RM4 mini, RM4C mini, RM4S, RM4 TV mate, RM4 Pro or RM4C Pro. [Full list](guide/requirements.md?id=supported-models). |
+| *Not supported* | BroadLink plugs, power strips, bulbs, sensor kits and curtain motors. The log names one when it finds it. |
 | **Homebridge** | Version 1.8 or newer, or 2.x. Most people run it with the [Homebridge UI](https://github.com/homebridge/homebridge-config-ui-x), for example on a Raspberry Pi with the official Homebridge image. |
 | **Node.js** | 20.18 or newer (22, 24 and 26 are tested). Homebridge 2.x itself needs 22.12+. |
 | **The same network** | Homebridge and the BroadLink must be able to reach each other on the local network (UDP port 80 on the BroadLink). |

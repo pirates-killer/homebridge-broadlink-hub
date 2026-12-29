@@ -3,6 +3,8 @@ const BroadlinkRMAccessory = require('./accessory');
 const ServiceManagerTypes = require('../helpers/serviceManagerTypes');
 const catchDelayCancelError = require('../helpers/catchDelayCancelError')
 const { settle } = require('../helpers/guard');
+const { hasCode } = require('../helpers/codes');
+const { noteMissing } = require('../helpers/sendTracking');
 
 class LockAccessory extends BroadlinkRMAccessory {
 
@@ -43,6 +45,14 @@ class LockAccessory extends BroadlinkRMAccessory {
   async setLockTargetState (hexData) {
     const { log, name, state } = this;
     const target = state.lockTargetState;
+
+    // Nothing to send, so nothing happens. Only a lock that locks by itself ("autoLockDelay" without
+    // a lock code) changes without a code.
+    if (!hasCode(hexData) && !this.locksItself) {
+      log(`\x1b[31m[CONFIG ERROR]\x1b[0m ${name} has no "${target === Characteristic.LockTargetState.SECURED ? 'lock' : 'unlock'}" code.`);
+      noteMissing();
+      return;
+    }
 
     // Stop a code sequence that is still going out. What the lock was already doing (locking,
     // waiting to lock again) carries on until the new code is confirmed.
@@ -89,7 +99,9 @@ class LockAccessory extends BroadlinkRMAccessory {
       await this.autoLockTimeoutPromise;
 
       // Sends the lock code; the tile only shows "locked" if that worked
+      this.locksItself = true;
       serviceManager.setCharacteristic(Characteristic.LockTargetState, Characteristic.LockTargetState.SECURED);
+      this.locksItself = false;
     }
   }
   
