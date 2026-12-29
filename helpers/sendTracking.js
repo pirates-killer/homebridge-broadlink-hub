@@ -10,9 +10,9 @@ const { AsyncLocalStorage } = require('async_hooks');
 
 const storage = new AsyncLocalStorage();
 
-/** Run fn and resolve { sent, failed } for the codes it sent (and their failures). */
+/** Run fn and resolve { sent, failed, missing }: codes sent, not confirmed, and not in the config. */
 const trackSends = (fn) => {
-  const record = { sent: 0, failed: 0 };
+  const record = { sent: 0, failed: 0, missing: 0 };
   return storage.run(record, async () => {
     await fn();
     return record;
@@ -27,4 +27,10 @@ const noteSend = (ok) => {
   if (!ok) {record.failed += 1;}
 };
 
-module.exports = { trackSends, noteSend };
+/** The action needs a code the config doesn't have, so it can't be done. */
+const noteMissing = () => {
+  const record = storage.getStore();
+  if (record) {record.missing += 1;}
+};
+
+module.exports = { trackSends, noteSend, noteMissing };

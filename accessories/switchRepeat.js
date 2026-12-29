@@ -1,5 +1,4 @@
 const ServiceManagerTypes = require('../helpers/serviceManagerTypes');
-const sendData = require('../helpers/sendData');
 const delayForDuration = require('../helpers/delayForDuration');
 const SwitchAccessory = require('./switch');
 const catchDelayCancelError = require('../helpers/catchDelayCancelError');
@@ -37,22 +36,25 @@ class SwitchRepeatAccessory extends SwitchAccessory {
         return;
       }
 
-      const { config, host, log, name, state, logLevel } = this;
+      const { config, state } = this;
       const { interval, onSendCount, offSendCount } = config;
       let { sendCount  } = config;
 
       if (state.switchState && onSendCount) {sendCount = onSendCount;}
       if (!state.switchState && offSendCount) {sendCount = offSendCount;}
     
+      const sends = [];
+
       // Itterate through each hex config in the array
       for (let index = 0; index < sendCount; index++) {
-        sendData({ host, hexData, log, name, logLevel });
+        sends.push(this.performSend(hexData));
 
         if (index < sendCount - 1) {
           this.intervalTimeoutPromise = delayForDuration(interval);
           await this.intervalTimeoutPromise;
         }
       }
+      await Promise.all(sends);
 
       this.checkAutoOnOff();
     })

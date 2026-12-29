@@ -9,6 +9,7 @@ const catchDelayCancelError = require('../helpers/catchDelayCancelError');
 const { getDevice } = require('../helpers/getDevice');
 const HumidifierAccessory = require('./humidifier-dehumidifier');
 const { guard, settle } = require('../helpers/guard');
+const { getHap } = require('../helpers/hap');
 
 class HumiditySensorAccessory extends HumidifierAccessory {
 
@@ -51,6 +52,12 @@ class HumiditySensorAccessory extends HumidifierAccessory {
 
     this.updateHumidityUI();
     if (!config.isUnitTest) {setInterval(guard(this.log, `${this.name} humidity update`, this.updateHumidityUI.bind(this)), config.humidityUpdateFrequency * 1000)}
+  }
+
+  // A sensor without a reading says so ("No Response"): 0 % could set off an automation
+  noHumidityYet () {
+    const { HapStatusError, HAPStatus } = getHap();
+    return { error: new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE) };
   }
 
   //Method inhertied but not required

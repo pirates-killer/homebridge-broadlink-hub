@@ -9,6 +9,9 @@ const catchDelayCancelError = require('../helpers/catchDelayCancelError');
 const { getDevice } = require('../helpers/getDevice');
 const BroadlinkRMAccessory = require('./accessory');
 const { guard, settle } = require('../helpers/guard');
+const { hasCode } = require('../helpers/codes');
+const { noteMissing } = require('../helpers/sendTracking');
+const { parseReadingFile, parseW1 } = require('../helpers/readings');
 
 class AirConAccessory extends BroadlinkRMAccessory {
 
@@ -51,6 +54,10 @@ class AirConAccessory extends BroadlinkRMAccessory {
     }
 
     state.targetHeatingCoolingState = state.currentHeatingCoolingState;
+    // HomeKit has no "auto" as a current state (see showCurrentMode)
+    if (state.currentHeatingCoolingState && state.confirmedMode === Characteristic.TargetHeatingCoolingState.AUTO) {
+      state.targetHeatingCoolingState = state.confirmedMode;
+    }
 
     if (state.userSpecifiedTargetTemperature) {state.targetTemperature = state.userSpecifiedTargetTemperature}
   }
@@ -101,7 +108,6 @@ class AirConAccessory extends BroadlinkRMAccessory {
     // state.targetTemperature = state.targetTemperature || config.minTemperature;
     state.currentHeatingCoolingState = state.currentHeatingCoolingState || Characteristic.CurrentHeatingCoolingState.OFF;
     state.targetHeatingCoolingState = state.targetHeatingCoolingState || Characteristic.TargetHeatingCoolingState.OFF;
-    state.firstTemperatureUpdate = true;
 
     // Check required properties
     if (config.pseudoDeviceTemperature) {
@@ -116,12 +122,13 @@ class AirConAccessory extends BroadlinkRMAccessory {
     assert.isBelow(config.minTemperature, config.maxTemperature, `\x1b[31m[CONFIG ERROR] \x1b[33mmaxTemperature\x1b[0m (${config.minTemperature}) must be more than minTemperature (${config.minTemperature})`)
   }
 
-  reset () {
+  /** `keepAutoPause`: automatic heating/cooling stays paused for "minimumAutoOnOffDuration". */
+  reset ({ keepAutoPause = false } = {}) {
     super.reset();
 
     this.state.isRunningAutomatically = false;
 
-    if (this.shouldIgnoreAutoOnOffPromise) {
+    if (!keepAutoPause && this.shouldIgnoreAutoOnOffPromise) {
       this.shouldIgnoreAutoOnOffPromise.cancel();
       this.shouldIgnoreAutoOnOffPromise = undefined;
 
@@ -147,14 +154,24 @@ class AirConAccessory extends BroadlinkRMAccessory {
     }).catch((err) => this.log(`\x1b[31m[ERROR]\x1b[0m ${this.name}: ${err.message}`));
   }
 
-  updateServiceCurrentHeatingCoolingState (value) {
+  /** What the AC is doing now, shown once its code is confirmed. */
+  showCurrentMode (mode) {
     const { serviceManager, state } = this;
+    const { AUTO, COOL } = Characteristic.TargetHeatingCoolingState;
 
-    delayForDuration(0.25).then(() => {
-      serviceManager.setCharacteristic(Characteristic.CurrentHeatingCoolingState, value);
-    }).catch((err) => this.log(`\x1b[31m[ERROR]\x1b[0m ${this.name}: ${err.message}`));
+    // HomeKit knows only off, heating and cooling here
+    state.currentHeatingCoolingState = mode === AUTO ? COOL : mode;
+    serviceManager.updateCharacteristic(Characteristic.CurrentHeatingCoolingState, state.currentHeatingCoolingState);
   }
 
+  /** Was this mode the last one the AC confirmed, and is it still showing that? */
+  isInMode (mode) {
+    const { state } = this;
+
+    if (state.confirmedMode === undefined) {return state.currentHeatingCoolingState === mode;}
+    return state.confirmedMode === mode
+      && (mode === Characteristic.TargetHeatingCoolingState.AUTO || state.currentHeatingCoolingState === mode);
+  }
 
   // Allows this accessory to know about switch accessories that can determine whether
   // auto-on/off should be permitted.
@@ -177,116 +194,153 @@ class AirConAccessory extends BroadlinkRMAccessory {
     return (!this.autoSwitchAccessory || (this.autoSwitchAccessory && this.autoSwitchAccessory.state && this.autoSwitchAccessory.state.switchState));
   }
 
-  setTargetTemperature (previousValue) {
-    const { config, log, logLevel, name, serviceManager, state } = this;
-    const { preventResendHex, minTemperature, maxTemperature } = config;
+  async setTargetTemperature () {
+    const { config, log, serviceManager, state } = this;
+    const { minTemperature, maxTemperature } = config;
+    const { targetTemperature } = state;
 
-    if (state.targetTemperature === previousValue && preventResendHex && !this.previouslyOff) {return;}
+    if (targetTemperature < minTemperature) {return log(`The target temperature (${targetTemperature}) must be more than the minTemperature (${minTemperature})`);}
+    if (targetTemperature > maxTemperature) {return log(`The target temperature (${targetTemperature}) must be less than the maxTemperature (${maxTemperature})`);}
 
-    this.previouslyOff = false;
-
-    if (state.targetTemperature < minTemperature) {return log(`The target temperature (${this.targetTemperature}) must be more than the minTemperature (${minTemperature})`);}
-    if (state.targetTemperature > maxTemperature) {return log(`The target temperature (${this.targetTemperature}) must be less than the maxTemperature (${maxTemperature})`);}
+    // Do the actual sending of the temperature
+    const { ok } = await this.sendTemperature(targetTemperature);
+    if (!ok) {return;}
 
     // Used within correctReloadedState() so that when re-launching the accessory it uses
     // this temperature rather than one automatically set.
-    state.userSpecifiedTargetTemperature = state.targetTemperature;
-
-    // Do the actual sending of the temperature
-    this.sendTemperature(state.targetTemperature, previousValue);
+    state.userSpecifiedTargetTemperature = targetTemperature;
     serviceManager.updateCharacteristic(Characteristic.TargetTemperature, state.targetTemperature);
   }
 
-  async setTargetHeatingCoolingState (hexData, previousValue) {
-    const { HeatingCoolingConfigKeys, HeatingCoolingStates, config, data, host, log, logLevel, name, serviceManager, state, debug } = this;
-    const { preventResendHex, defaultCoolTemperature, defaultHeatTemperature, replaceAutoMode } = config;
-
-    const targetHeatingCoolingState = HeatingCoolingConfigKeys[state.targetHeatingCoolingState];
-    const lastUsedHeatingCoolingState = HeatingCoolingConfigKeys[state.lastUsedHeatingCoolingState];
-    const currentHeatingCoolingState = HeatingCoolingConfigKeys[state.currentHeatingCoolingState];
+  async setTargetHeatingCoolingState (hexData) {
+    const { config, state } = this;
+    const target = state.targetHeatingCoolingState;
 
     // Some calls are made to this without a value for some unknown reason
-    if (state.targetHeatingCoolingState === undefined) {return;}
+    if (target === undefined) {return;}
+
+    // Already changing to this mode
+    if (this.changingTo === target) {return;}
 
     // Check to see if it's changed
-    if (state.targetHeatingCoolingState === state.currentHeatingCoolingState && preventResendHex) {return;}
+    const alreadyInMode = this.changingTo === undefined && this.isInMode(target);
+    if (alreadyInMode && config.preventResendHex) {return;}
 
-    if (targetHeatingCoolingState === 'off') {
-      this.updateServiceCurrentHeatingCoolingState(HeatingCoolingStates.off);
+    const isLatest = this.startAction('mode');
+    this.changingTo = target;
 
-      if (currentHeatingCoolingState === 'cool' && data.offDryMode !== undefined) {
-        // Dry off mode when previously cooling
-        if (logLevel <=2) {log(`${name} Previous state ${currentHeatingCoolingState}, setting off with dry mode`);}
-        await this.performSend(data.offDryMode);
-      } else {
-        await this.performSend(data.off);
-      }
+    try {
+      await catchDelayCancelError(() => (target === Characteristic.TargetHeatingCoolingState.OFF
+        ? this.turnOff(isLatest)
+        : this.changeMode({ hexData, target, alreadyInMode, isLatest })));
+    } finally {
+      if (isLatest()) {this.changingTo = undefined;}
+    }
+  }
 
-      this.reset();
+  // A code that isn't confirmed (or not in the config) leaves the current mode as it is; the
+  // target mode then goes back by itself (see afterSend).
 
+  async turnOff (isLatest) {
+    const { HeatingCoolingConfigKeys, HeatingCoolingStates, data, log, logLevel, name, state } = this;
+    const currentMode = HeatingCoolingConfigKeys[state.currentHeatingCoolingState];
+    const keepAutoPause = Boolean(this.isAutomatedOff);
+
+    // Dry off mode when previously cooling
+    const dryMode = currentMode === 'cool' && data.offDryMode !== undefined;
+    if (dryMode && logLevel <=2) {log(`${name} Previous state ${currentMode}, setting off with dry mode`);}
+
+    const hexData = dryMode ? data.offDryMode : data.off;
+    if (!hasCode(hexData)) {
+      log(`\x1b[31m[CONFIG ERROR]\x1b[0m ${name} has no "off" code, so it can't be turned off.`);
+      noteMissing();
       return;
     }
 
-    if (previousValue === Characteristic.TargetHeatingCoolingState.OFF) {this.previouslyOff = true;}
+    if (!(await this.performSend(hexData))) {return;}
 
-    // If the air-conditioner is turned off then turn it on first and try this again
-    if (await this.checkTurnOnWhenOff()) { // was missing await: a Promise is always truthy, so every mode change waited 300 ms
-      this.turnOnWhenOffDelayPromise = delayForDuration(.3);
-      await this.turnOnWhenOffDelayPromise
-    }
+    state.confirmedMode = HeatingCoolingStates.off;
+    this.showCurrentMode(HeatingCoolingStates.off);
+    if (isLatest()) {this.reset({ keepAutoPause });}
+  }
+
+  async changeMode ({ hexData, target, alreadyInMode, isLatest }) {
+    const { HeatingCoolingConfigKeys, HeatingCoolingStates, config, data, log, logLevel, name, serviceManager, state } = this;
+    const { defaultCoolTemperature, defaultHeatTemperature, replaceAutoMode } = config;
+    const mode = HeatingCoolingConfigKeys[target];
 
     // Perform the auto -> cool/heat conversion if `replaceAutoMode` is specified
-    if (replaceAutoMode && targetHeatingCoolingState === 'auto') {
+    if (replaceAutoMode && mode === 'auto') {
       if (logLevel <=2) {log(`${name} setTargetHeatingCoolingState (converting from auto to ${replaceAutoMode})`);}
       this.updateServiceTargetHeatingCoolingState(HeatingCoolingStates[replaceAutoMode]);
 
       return;
     }
 
-    const mode = HeatingCoolingConfigKeys[state.targetHeatingCoolingState];
-    // A fresh accessory has no target temperature yet: use the configured
-    // default instead of silently sending nothing on the first tap.
-    let temperature = state.targetTemperature ?? (mode === 'heat' ? defaultHeatTemperature : defaultCoolTemperature);
+    // If the air-conditioner is turned off then turn it on first
+    const { sent, ok: turnedOn } = await this.checkTurnOnWhenOff();
+    if (!turnedOn || !isLatest()) {return;}
+    if (sent) {
+      this.turnOnWhenOffDelayPromise = delayForDuration(.3);
+      await this.turnOnWhenOffDelayPromise
+      if (!isLatest()) {return;}
+    }
 
-    if (state.currentHeatingCoolingState !== state.targetHeatingCoolingState){
+    if (!alreadyInMode) {
       // Selecting a heating/cooling state allows a default temperature to be used for the given state.
-      if (state.targetHeatingCoolingState === Characteristic.TargetHeatingCoolingState.HEAT) {
-        temperature = defaultHeatTemperature;
-      } else if (state.targetHeatingCoolingState === Characteristic.TargetHeatingCoolingState.COOL) {
-        temperature = defaultCoolTemperature;
+      // A fresh accessory has no target temperature yet: use the configured default for auto as well.
+      let temperature = state.targetTemperature ?? defaultCoolTemperature;
+      if (mode === 'heat') {temperature = defaultHeatTemperature;}
+      if (mode === 'cool') {temperature = defaultCoolTemperature;}
+
+      // Send the mode hex, if the remote has one
+      const modeCode = data[mode] || hexData;
+      if (modeCode) {
+        if (!(await this.performSend(modeCode))) {return;}
+        if (logLevel <=1) {log(`${name} sentMode (${mode})`);}
+
+        // The AC needs time between two IR frames
+        if (isLatest()) {await delayForDuration(0.25);}
+
+        // Another mode was chosen meanwhile: that one sends its own temperature
+        if (!isLatest()) {
+          if (this.changingTo !== undefined) {
+            state.confirmedMode = target;
+            this.showCurrentMode(target);
+          }
+          return;
+        }
       }
 
-      //Set the mode, and send the mode hex
-      this.updateServiceCurrentHeatingCoolingState(state.targetHeatingCoolingState);
-      const modeCode = (mode === 'heat' && data.heat) || (mode === 'cool' && data.cool) || (mode === 'auto' && data.auto) || hexData;
-      if (modeCode) {await this.performSend(modeCode);}
+      // In most remotes the temperature code is what sets the mode, so it always goes out
+      const { ok, pseudoMode } = await this.sendTemperature(temperature, { modeSent: hasCode(modeCode) });
+      if (!ok) {return;}
 
-      if (logLevel <=1) {this.log(`${name} sentMode (${mode})`);}
-
-      //Force Temperature send. The 250 ms gap only matters when a separate mode
-      //code was just sent (the AC needs time between two IR frames); otherwise
-      //send the temperature code right away.
-      const sendTemp = () => {
-        this.sendTemperature(temperature, state.currentTemperature);
-        serviceManager.updateCharacteristic(Characteristic.TargetTemperature,state.targetTemperature);
-      };
-      if (modeCode) {settle(this.log, `${this.name} send temperature`, delayForDuration(0.25).then(sendTemp));} else {sendTemp();}
+      state.confirmedMode = target;
+      if (!pseudoMode) {this.showCurrentMode(target);}
+      if (!isLatest()) {return;}
+      serviceManager.updateCharacteristic(Characteristic.TargetTemperature, state.targetTemperature);
     }
 
     serviceManager.updateCharacteristic(Characteristic.CurrentHeatingCoolingState,state.currentHeatingCoolingState);
     serviceManager.updateCharacteristic(Characteristic.TargetHeatingCoolingState,state.targetHeatingCoolingState);
 
-    this.checkAutoOff();
+    settle(log, `${name} automatic off`, this.checkAutoOff());
+  }
+
+  // An automatic "off" that didn't get through is tried again
+  afterRevert (propertyName) {
+    const { log, name, state } = this;
+    if (propertyName === 'targetHeatingCoolingState' && state.targetHeatingCoolingState) {
+      settle(log, `${name} automatic off`, this.checkAutoOff());
+    }
   }
 
   async checkAutoOff () {
     await catchDelayCancelError(async () => {
-      const {config, name, data, log} = this;
-      const {enableAutoOff, enableAutoOn} = config;
-      let {onDuration, offDuration} = config;
-      
-      onDuration = onDuration|| 60;
-      offDuration = offDuration|| 60;
+      const {config, name, log, serviceManager} = this;
+      const {enableAutoOff, enableAutoOn, offDuration} = config; // offDuration: accepted, has no effect
+      const onDuration = config.onDuration || 60;
 
       if (enableAutoOn) {
         log(`${name} enableAutoOn is not supported.`);
@@ -294,105 +348,119 @@ class AirConAccessory extends BroadlinkRMAccessory {
       if (enableAutoOff && parseInt(onDuration) > 0) {
         log(`${name} setTargetHeatingCoolingState: (automatically turn off in ${onDuration} seconds)`);
         if (this.autoOffTimeoutPromise) {
-	  this.autoOffTimeoutPromise.cancel();
-	  this.autoOffTimeoutPromise = null;
+          this.autoOffTimeoutPromise.cancel();
+          this.autoOffTimeoutPromise = null;
         }
         this.autoOffTimeoutPromise = delayForDuration(onDuration);
         await this.autoOffTimeoutPromise;
-        await this.performSend(data.off);
-        this.updateServiceTargetHeatingCoolingState(this.HeatingCoolingStates.off);
-        this.updateServiceCurrentHeatingCoolingState(this.HeatingCoolingStates.off);
+
+        // Same as "off" in the Home app: sends the code and shows the result
+        serviceManager.setCharacteristic(Characteristic.TargetHeatingCoolingState, this.HeatingCoolingStates.off);
       }
     });
   }
 
   // Thermostat
-  async sendTemperature (temperature, previousTemperature) {
-    const { HeatingCoolingConfigKeys, HeatingCoolingStates, config, data, host, log, name, state, logLevel } = this;
-    const { preventResendHex, defaultCoolTemperature, heatTemperature, ignoreTemperatureWhenOff, sendTemperatureOnlyWhenOff } = config;
+
+  /**
+   * Send the code for a temperature in the current target mode.
+   * Resolves { ok, pseudoMode }; ok is false if there is no code or it wasn't confirmed.
+   * `modeSent`: a separate mode code already did the main part, so a temperature code is optional.
+   */
+  async sendTemperature (temperature, { modeSent = false } = {}) {
+    const { HeatingCoolingConfigKeys, HeatingCoolingStates, config, log, name, state, logLevel } = this;
+    const { ignoreTemperatureWhenOff, sendTemperatureOnlyWhenOff } = config; // the second: accepted, has no effect
+    const target = state.targetHeatingCoolingState;
+    const temperatureBefore = state.targetTemperature;
+
+    // Unless the user already chose another one while this was being sent
+    const setTargetTemperature = (value) => {
+      if (state.targetTemperature === temperatureBefore) {state.targetTemperature = value;}
+    };
 
     if (logLevel <=1) {log(`\x1b[34m[DEBUG]\x1b[0m ${name} Potential sendTemperature (${temperature})`);}
 
     // Ignore Temperature if off, staying off - and set to ignore. OR temperature not provided
-    if ((!state.targetHeatingCoolingState && ignoreTemperatureWhenOff) || !temperature) {
+    if ((!target && ignoreTemperatureWhenOff) || !temperature) {
       if (logLevel <=2) {log(`${name} Ignoring sendTemperature due to "ignoreTemperatureWhenOff": true or no temperature set.`);}
-      return;
+      return { ok: true };
     }
 
-    let mode = HeatingCoolingConfigKeys[state.targetHeatingCoolingState];
-    const { hexData, finalTemperature } = this.getTemperatureHexData(mode, temperature);
-    state.targetTemperature = finalTemperature;
+    // Temperature codes belong to a mode, so there is nothing to send while off
+    if (!target) {
+      if (logLevel <=2) {log(`${name} is off, no temperature code sent (${temperature})`);}
+      setTargetTemperature(temperature);
+      return { ok: true };
+    }
+
+    const { hexData, finalTemperature } = this.getTemperatureHexData(HeatingCoolingConfigKeys[target], temperature);
+    if (!hasCode(hexData)) {
+      if (modeSent) {setTargetTemperature(temperature);} else {noteMissing();}
+      return { ok: modeSent };
+    }
+
+    //Set the temperature
+    if (!(await this.performSend(hexData))) {return { ok: false };}
+    if (logLevel <=2) {this.log(`${name} sentTemperature (${finalTemperature})`);}
+    setTargetTemperature(finalTemperature);
 
     // Update the heating/cooling mode based on the pseudo-mode - if pressent.
-    if (hexData['pseudo-mode']){
-      mode = hexData['pseudo-mode'];
-      if (mode) {assert.oneOf(mode, [ 'heat', 'cool', 'auto' ], `\x1b[31m[CONFIG ERROR] \x1b[33mpseudo-mode\x1b[0m should be one of "heat", "cool" or "auto"`)}
-      this.updateServiceCurrentHeatingCoolingState(HeatingCoolingStates[mode]);
+    let pseudoMode = hexData['pseudo-mode'];
+    if (pseudoMode && ![ 'heat', 'cool', 'auto' ].includes(pseudoMode)) {
+      log(`\x1b[31m[CONFIG ERROR]\x1b[0m ${name}: \x1b[33mpseudo-mode\x1b[0m should be one of "heat", "cool" or "auto", not "${pseudoMode}"`);
+      pseudoMode = undefined;
     }
+    if (pseudoMode && state.targetHeatingCoolingState === target) {this.showCurrentMode(HeatingCoolingStates[pseudoMode]);}
 
-    if((previousTemperature !== finalTemperature) || (state.firstTemperatureUpdate && !preventResendHex)){
-      //Set the temperature
-      await this.performSend(hexData.data);
-      if (logLevel <=2) {this.log(`${name} sentTemperature (${state.targetTemperature})`);}
-      state.firstTemperatureUpdate = false;
-    }
+    return { ok: true, pseudoMode };
   }
 
+  /** The code for a mode and temperature. `hexData` is undefined if there is none, not even a default. */
   getTemperatureHexData (mode, temperature) {
-    const { config, data, name, state, logLevel } = this;
+    const { config, data, name, logLevel } = this;
     const { defaultHeatTemperature, defaultCoolTemperature, heatTemperature } = config;
 
-    let finalTemperature = temperature;
-    if (mode === 'off') {
-      const hexData = data.off;
-      return { finalTemperature, hexData };
-    } 
     let hexData = data[`${mode}${temperature}`];
 
-    if (!hexData) {
-      // Mode based code not found, try mode-less
-      if (logLevel <=3) {this.log(`${name} No ${mode} HEX code found for ${temperature}`);}
-      hexData = data[`temperature${temperature}`];
-    } else {
-      if (hexData['pseudo-mode']) {
-        if (logLevel <=2) {this.log(`\x1b[36m[INFO] \x1b[0m${name} Configuration found for ${mode}${temperature} with pseudo-mode. Pseudo-mode will replace the configured mode.`);}
-      }
+    if (hasCode(hexData)) {
+      if (hexData['pseudo-mode'] && logLevel <=2) {this.log(`\x1b[36m[INFO] \x1b[0m${name} Configuration found for ${mode}${temperature} with pseudo-mode. Pseudo-mode will replace the configured mode.`);}
+      return { finalTemperature: temperature, hexData };
     }
+
+    // Mode based code not found, try mode-less
+    if (logLevel <=3) {this.log(`${name} No ${mode} HEX code found for ${temperature}`);}
+    hexData = data[`temperature${temperature}`];
+    if (hasCode(hexData)) {return { finalTemperature: temperature, hexData };}
 
     // You may not want to set the hex data for every single mode...
-    if (!hexData) {
-      const defaultTemperature = (temperature >= heatTemperature) ? defaultHeatTemperature : defaultCoolTemperature;
-      hexData = data[`temperature${defaultTemperature}`];
-
-      assert(hexData, `\x1b[31m[CONFIG ERROR] \x1b[0m You need to provide a hex code for the following temperature:
-        \x1b[33m{ "temperature${temperature}": { "data": "HEXCODE", "pseudo-mode" : "heat/cool" } }\x1b[0m
-        or provide the default temperature:
-        \x1b[33m { "temperature${defaultTemperature}": { "data": "HEXCODE", "pseudo-mode" : "heat/cool" } }\x1b[0m`);
-
+    const defaultTemperature = (temperature >= heatTemperature) ? defaultHeatTemperature : defaultCoolTemperature;
+    hexData = data[`temperature${defaultTemperature}`];
+    if (hasCode(hexData)) {
       if (logLevel <=2) {this.log(`${name} Update to default temperature (${defaultTemperature})`);}
-      finalTemperature = defaultTemperature;
+      return { finalTemperature: defaultTemperature, hexData };
     }
 
-    return { finalTemperature, hexData }
+    this.log(`\x1b[31m[CONFIG ERROR]\x1b[0m ${name} has no code for ${temperature} degrees in ${mode} mode. Add "${mode}${temperature}" or "temperature${temperature}", or the default "temperature${defaultTemperature}".`);
+    return { finalTemperature: temperature };
   }
 
+  /** Send "on" first if the AC is off and needs that. Resolves { sent, ok }. */
   async checkTurnOnWhenOff () {
-    const { config, data, host, log, logLevel, name, state } = this;
+    const { config, data, log, logLevel, name, state } = this;
     const { on } = data;
 
-    if (state.currentHeatingCoolingState === Characteristic.TargetHeatingCoolingState.OFF && config.turnOnWhenOff) {
-      if (logLevel <=2) {log(`${name} sending "on" hex before sending temperature`);}
-
-      if (on) {
-        await this.performSend(on);
-      } else {
-        if (logLevel <=4) {log(`\x1b[31m[CONFIG ERROR] \x1b[0m ${name} No On Hex configured, but turnOnWhenOff enabled`);}
-      }
-
-      return true;
+    if (state.currentHeatingCoolingState !== Characteristic.TargetHeatingCoolingState.OFF || !config.turnOnWhenOff) {
+      return { sent: false, ok: true };
     }
 
-    return false;
+    if (logLevel <=2) {log(`${name} sending "on" hex before sending temperature`);}
+
+    if (!on) {
+      if (logLevel <=4) {log(`\x1b[31m[CONFIG ERROR] \x1b[0m ${name} No On Hex configured, but turnOnWhenOff enabled`);}
+      return { sent: true, ok: true };
+    }
+
+    return { sent: true, ok: await this.performSend(on) };
   }
 
   // Device Temperature Methods
@@ -437,6 +505,12 @@ class AirConAccessory extends BroadlinkRMAccessory {
     // This helps prevent the same temperature from being processed twice
     if (Object.keys(this.temperatureCallbackQueue).length === 0) {return;}
 
+    // No reading (sensor, broker or file unavailable): keep the last one, and don't act on it
+    if (!Number.isFinite(temperature)) {
+      this.answerWithLastTemperature();
+      return;
+    }
+
     temperature += temperatureAdjustment;
     if (tempSourceUnits == 'F') {temperature = (temperature - 32) * 5/9;}
     state.currentTemperature = temperature;
@@ -465,6 +539,19 @@ class AirConAccessory extends BroadlinkRMAccessory {
     }
     
     this.processQueuedTemperatureCallbacks(temperature);
+    // Automatic heating and cooling only ever acts on a real reading
+    settle(log, `${name} automatic heating/cooling`, this.checkTemperatureForAutoOnOff(temperature));
+  }
+
+  /** What HomeKit gets when there has never been a reading. */
+  noTemperatureYet () {
+    return { value: 0 };
+  }
+
+  answerWithLastTemperature () {
+    const { state } = this;
+    const { value, error = null } = Number.isFinite(state.currentTemperature) ? { value: state.currentTemperature } : this.noTemperatureYet();
+    this.processQueuedTemperatureCallbacks(value, error);
   }
 
   addTemperatureCallbackToQueue (callback) {
@@ -501,7 +588,7 @@ class AirConAccessory extends BroadlinkRMAccessory {
     if (mqttURL) {
       const temperature = this.mqttValueForIdentifier('temperature');
       const humidity = noHumidity ? null : this.mqttValueForIdentifier('humidity');
-      this.onTemperature(temperature || 0,humidity);
+      this.onTemperature(temperature,humidity);
 
       return;
     }
@@ -515,23 +602,20 @@ class AirConAccessory extends BroadlinkRMAccessory {
         if (logLevel <=3) {log(`${name} addTemperatureCallbackToQueue (device no longer active, using existing temperature)`);}
       }
 
-      this.processQueuedTemperatureCallbacks(state.currentTemperature || 0);
+      this.answerWithLastTemperature();
 
       return;
     }
 
     // RMs that return no sensor reading (no sensor, timeout): release the queued HomeKit
     // callbacks with the last known value instead of leaving them hanging.
-    settle(log, `${name} temperature read`, Promise.resolve(device.checkTemperature()).then((r) => {if (r === null) {this.processQueuedTemperatureCallbacks(state.currentTemperature || 0);}}));
+    settle(log, `${name} temperature read`, Promise.resolve(device.checkTemperature()).then((r) => {if (r === null) {this.answerWithLastTemperature();}}));
     if (logLevel <1) {log(`\x1b[34m[DEBUG]\x1b[0m ${name} addTemperatureCallbackToQueue (requested temperature from device, waiting)`);}
   }
 
   updateTemperatureFromFile () {
     const { config, logLevel, host, log, name, state } = this;
     const { temperatureFilePath, noHumidity, batteryAlerts } = config;
-    let humidity = null;
-    let temperature = null;
-	  let battery = null;
 
     if (logLevel <=1) {log(`\x1b[34m[DEBUG]\x1b[0m ${name} updateTemperatureFromFile reading file: ${temperatureFilePath}`);}
 
@@ -540,33 +624,19 @@ class AirConAccessory extends BroadlinkRMAccessory {
         if (logLevel <=4) {log(`\x1b[31m[ERROR] \x1b[0m${name} updateTemperatureFromFile\n\n${err.message}`);}
       }
 
-      if (data === undefined || data.trim().length === 0) {
-        if (logLevel <=3) {log(`\x1b[33m[WARNING]\x1b[0m ${name} updateTemperatureFromFile error reading file: ${temperatureFilePath}, using previous Temperature`);}
-        if (!noHumidity) {humidity = (state.currentHumidity || 0);}
-        temperature = (state.currentTemperature || 0);
-      }
-
-      const lines = data.split(/\r?\n/);
-      if (/^[0-9]+\.*[0-9]*$/.test(lines[0])){
-        temperature = parseFloat(data);
-      } else {
-        lines.forEach((line) => {
-          if(-1 < line.indexOf(':')){
-            const value = line.split(':');
-            if(value[0] == 'temperature') {temperature = parseFloat(value[1]);}
-            if(value[0] == 'humidity' && !noHumidity) {humidity = parseFloat(value[1]);}
-            if(value[0] == 'battery' && batteryAlerts) {battery = parseFloat(value[1]);}
-          }
-        });
-      }
+      const reading = parseReadingFile(data);
+      const temperature = reading.plain ?? reading.temperature;
+      const humidity = noHumidity ? null : reading.humidity;
 
       //Default battery level if none returned
-	    if (Number.isInteger(battery)) {
-        state.batteryLevel = battery;
-      }else{
+      if (batteryAlerts && reading.battery !== undefined) {
+        state.batteryLevel = reading.battery;
+      } else if (!err || state.batteryLevel === undefined) {
         state.batteryLevel = 100;
       }
-	    
+
+      if (temperature === undefined && logLevel <=3) {log(`\x1b[33m[WARNING]\x1b[0m ${name} updateTemperatureFromFile found no temperature in ${temperatureFilePath}, using the previous one`);}
+
       if (logLevel <=1) {log(`\x1b[34m[DEBUG]\x1b[0m ${name} updateTemperatureFromFile (parsed temperature: ${temperature} humidity: ${humidity} battery: ${state.batteryLevel} ${batteryAlerts})`);}
 
       this.onTemperature(temperature, humidity);
@@ -579,7 +649,6 @@ class AirConAccessory extends BroadlinkRMAccessory {
 
     var W1PATH = "/sys/bus/w1/devices";
     var fName = W1PATH + "/" + w1DeviceID + "/w1_slave";
-    var temperature;
 
     if (logLevel <=1) {log(`\x1b[34m[DEBUG]\x1b[0m ${name} updateTemperatureFromW1 reading file: ${fName}`);}
 
@@ -588,13 +657,9 @@ class AirConAccessory extends BroadlinkRMAccessory {
         log(`\x1b[31m[ERROR] \x1b[0m${name} updateTemperatureFromW1\n\n${err.message}`);
       }
 
-      if(data.includes("t=")){
-        var matches = data.match(/t=([0-9]+)/);
-        temperature = parseInt(matches[1]) / 1000;
-      }else{
-        if (logLevel <=3) {log(`\x1b[33m[WARNING]\x1b[0m ${name} updateTemperatureFromW1 error reading file: ${fName}, using previous Temperature`);}
-        temperature = (state.currentTemperature || 0);
-      }
+      const temperature = parseW1(data);
+      if (temperature === undefined && logLevel <=3) {log(`\x1b[33m[WARNING]\x1b[0m ${name} updateTemperatureFromW1 found no temperature in ${fName}, using the previous one`);}
+
       //Default battery level 
       state.batteryLevel = 100;
 
@@ -603,26 +668,24 @@ class AirConAccessory extends BroadlinkRMAccessory {
     });
   }
 
-  processQueuedTemperatureCallbacks (temperature) {
+  processQueuedTemperatureCallbacks (temperature, error = null) {
     if (Object.keys(this.temperatureCallbackQueue).length === 0) {return;}
 
     Object.keys(this.temperatureCallbackQueue).forEach((callbackIdentifier) => {
       const callback = this.temperatureCallbackQueue[callbackIdentifier];
 
-      callback(null, temperature);
+      callback(error, temperature);
       delete this.temperatureCallbackQueue[callbackIdentifier];
     })
 
     this.temperatureCallbackQueue = {};
-
-    this.checkTemperatureForAutoOnOff(temperature);
   }
 
   updateTemperatureUI () {
     const { config, serviceManager } = this;
     const { noHumidity } = config;
 
-    serviceManager.updateCharacteristic(Characteristic.CurrentTemperature, this.state.currentTemperature ?? 0); // HAP needs a finite number
+    if (Number.isFinite(this.state.currentTemperature)) {serviceManager.updateCharacteristic(Characteristic.CurrentTemperature, this.state.currentTemperature);} // HAP needs a finite number
     if(!noHumidity){serviceManager.updateCharacteristic(Characteristic.CurrentRelativeHumidity, this.state.currentHumidity ?? 0);}
   }
 
@@ -682,6 +745,7 @@ class AirConAccessory extends BroadlinkRMAccessory {
         this.isAutomatedOff = true;
         if (logLevel <=2) {log(`${name} checkTemperatureForAutoOnOff (auto off)`);}
         serviceManager.setCharacteristic(Characteristic.TargetHeatingCoolingState, Characteristic.TargetHeatingCoolingState.OFF);
+        this.isAutomatedOff = false;
       } else {
         return;
       }
@@ -689,9 +753,11 @@ class AirConAccessory extends BroadlinkRMAccessory {
 
     this.shouldIgnoreAutoOnOff = true;
     this.shouldIgnoreAutoOnOffPromise = delayForDuration(minimumAutoOnOffDuration);
-    await this.shouldIgnoreAutoOnOffPromise;
+    await catchDelayCancelError(async () => {
+      await this.shouldIgnoreAutoOnOffPromise; // cancelled when the user turns the AC off (reset)
 
-    this.shouldIgnoreAutoOnOff = false;
+      this.shouldIgnoreAutoOnOff = false;
+    });
   }
 
   getTemperatureDisplayUnits (callback) {

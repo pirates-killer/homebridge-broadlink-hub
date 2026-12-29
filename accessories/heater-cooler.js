@@ -9,6 +9,12 @@ const catchDelayCancelError = require('../helpers/catchDelayCancelError');
 const { getDevice, discoverDevices } = require('../helpers/getDevice');
 const BroadlinkRMAccessory = require('./accessory');
 const { guard, settle } = require('../helpers/guard');
+const { codesOf, hasCode } = require('../helpers/codes');
+const { noteMissing } = require('../helpers/sendTracking');
+const { parseReadingFile, parseW1 } = require('../helpers/readings');
+
+// What the decode functions return when the config has no code for the requested state
+const NO_CODE = "0"
 
 // Initializing predefined constants based on homekit API
 // All temperature values passed and received from homekit API are defined in degree Celsius
@@ -204,11 +210,22 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
         if (logLevel <= 4) {log(`BUG: ${this.name} setTargetHeaterCoolerState invoked with unsupported target mode ${targetHeaterCoolerState}`)}
     }
 
-    await this.performSend(hexData)
-    // Update current heater cooler state to match the new state
-    this.updateServiceCurrentHeaterCoolerState()
+    // Update current heater cooler state to match the new state, if the device got it
+    if (await this.sendState(hexData)) {this.updateServiceCurrentHeaterCoolerState()}
+  }
 
-    return;
+  /** Send a decoded code. Resolves false if there is none or it wasn't confirmed. */
+  async sendState(hexData) {
+    if (!this.isCode(hexData)) {
+      noteMissing() // the decode functions logged which one
+      return false
+    }
+
+    return this.performSend(hexData)
+  }
+
+  isCode(hexData) {
+    return hexData !== NO_CODE && hasCode(hexData)
   }
 
   /**
@@ -229,7 +246,7 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
         temperature = coolingThresholdTemperature
         if (!available.coolMode) {
           if (logLevel <= 4) {log(`BUG: ${name} decodeHexFromConfig invoked with unsupported target mode: cool.`)}
-          return "0'" // sending dummy hex data to prevent homebridge from tripping
+          return NO_CODE
         }
         if (toUpdateCharacteristic === CharacteristicName.ACTIVE
           && state.active === Characteristic.Active.INACTIVE) {
@@ -245,7 +262,7 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
         temperature = heatingThresholdTemperature
         if (!available.heatMode) {
           if (logLevel <= 4) {log(`BUG: ${name} decodeHexFromConfig invoked with unsupported target mode: heat.`)}
-          return "0'" // sending dummy hex data to prevent homebridge from tripping
+          return NO_CODE
         }
         if (toUpdateCharacteristic === CharacteristicName.ACTIVE
           && state.active === Characteristic.Active.INACTIVE) {
@@ -272,7 +289,7 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
    */
   decodeHierarchichalHex(hexDataObject, checkCharacteristics, toUpdateCharacteristic) {
     const { state, log, logLevel, name } = this
-    if (hexDataObject === undefined || hexDataObject == null) { return "hexDataObject" } // should never happen, unless bug
+    if (hexDataObject === undefined || hexDataObject == null) { return NO_CODE } // should never happen, unless bug
     if (typeof hexDataObject !== 'object') { return hexDataObject }
     if (Array.isArray(hexDataObject)) { return hexDataObject }
 
@@ -295,7 +312,7 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
             return this.decodeHierarchichalHex(hexDataObject[keyFromState], checkCharacteristics, null)
           }
           if (logLevel <= 3) {log(`Could not find rotationSpeed${state.rotationSpeed} hex codes`)}
-          return "0"
+          return NO_CODE
         }
         // do not change state of fanspeed mode
         if (keys.includes('fanSpeedDnd')) {
@@ -315,7 +332,7 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
             return this.decodeHierarchichalHex(hexDataObject[keyFromState], checkCharacteristics, null)
           }
           if (logLevel <= 3) {log(`Could not find swingMode hex codes for swingMode ${keyFromState}`)}
-          return "0"
+          return NO_CODE
         }
         // do not change state of swing mode
         if (keys.includes('swingDnd')) {
@@ -362,7 +379,7 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
       CharacteristicName.ROTATION_SPEED
     ]
 
-    let hexCode = "0"
+    let hexCode = NO_CODE
     const temperatureHexDataObject = temperatureCodes[`${temperature}`]
     if (temperatureHexDataObject) {
       hexCode = this.decodeHierarchichalHex(temperatureHexDataObject, CONFIG_CHARACTERISTICS, toUpdateCharacteristic)
@@ -389,7 +406,7 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
     if (logLevel <= 2) {log(`${name} setTemperature: Changing temperature from ${previousValue} to ${targetTemperature}`)}
     hexData = this.decodeHexFromConfig(targetHeaterCoolerState === Characteristic.TargetHeaterCoolerState.COOL ? CharacteristicName.CoolingThresholdTemperature : CharacteristicName.HeatingThresholdTemperature)
 
-    await this.performSend(hexData)
+    await this.sendState(hexData)
   }
 
   /**
@@ -413,23 +430,20 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
       if (logLevel <= 2) {this.log(`\tAdding ON code first`);}
       //Add pause to the ON Code
       const onCode = targetHeaterCoolerState === Characteristic.TargetHeaterCoolerState.COOL ? data.cool.on : data.heat.on;
-      let newCode = [];
-      if (typeof onCode === 'string') {
-        newCode = [{ "data": onCode, "pause": 1 }];
-      } else {
-        onCode[onCode.length - 1].pause = 1;
-        newCode = onCode;
-      }
-      //Append the On code (with pause) to the state code.
-      if (typeof hexData === 'string') {
-        newCode.push({ "data": hexData });
+      // Append the state code to the On code (with pause). Without temperature codes the state code
+      // is the On code itself: send it once, or a power toggle would switch straight off again.
+      if (hexData !== onCode) {
+        const newCode = codesOf(onCode).map((step) => ({ ...step })); // copies: the config stays as it is
+        if (this.isCode(hexData) && newCode.length) {
+          newCode[newCode.length - 1].pause = 1;
+          newCode.push(...codesOf(hexData));
+        }
         hexData = newCode;
-      } else {
-        hexData = newCode.concat(hexData);
       }
     }
 
-    await this.performSend(hexData)
+    // Not confirmed: the device is still doing what it did
+    if (!(await this.sendState(hexData))) {return}
 
     // Update homebridge and home app state to reflect the cached state of all the available
     // characteristics. This ensures that UI for osciallte, fan speed, etc in the app are in
@@ -464,7 +478,7 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
     else {
       hexData = this.decodeHexFromConfig(CharacteristicName.SWING_MODE)
     }
-    if (hexData === "0") {
+    if (hexData === NO_CODE) {
       if (logLevel <= 3) {log(`Swing hex codes not found, resetting state to previous value`)}
       state.swingMode = previousValue
       this.serviceManager.service
@@ -496,7 +510,7 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
     }
 
     hexData = this.decodeHexFromConfig(CharacteristicName.ROTATION_SPEED)
-    if (hexData === "0") {
+    if (hexData === NO_CODE) {
       if (logLevel <= 3) {log(`Fan speed hex codes not found, resetting back to previous value`)}
       state.rotationSpeed = previousValue
       this.serviceManager.service
@@ -554,6 +568,12 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
     // This helps prevent the same temperature from being processed twice
     if (Object.keys(this.temperatureCallbackQueue).length === 0) {return;}
 
+    // No reading (sensor, broker or file unavailable): keep the last one
+    if (!Number.isFinite(temperature)) {
+      this.answerWithLastTemperature();
+      return;
+    }
+
     temperature += temperatureAdjustment;
     if (tempSourceUnits == 'F') {temperature = (temperature - 32) * 5/9;}
     state.currentTemperature = temperature;
@@ -582,6 +602,11 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
     }
 
     this.processQueuedTemperatureCallbacks(temperature);
+  }
+
+  answerWithLastTemperature() {
+    const { state } = this;
+    this.processQueuedTemperatureCallbacks(Number.isFinite(state.currentTemperature) ? state.currentTemperature : 0);
   }
 
   addTemperatureCallbackToQueue(callback) {
@@ -618,7 +643,7 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
     if (mqttURL) {
       const temperature = this.mqttValueForIdentifier('temperature');
       const humidity = noHumidity ? null : this.mqttValueForIdentifier('humidity');
-      this.onTemperature(temperature || 0, humidity);
+      this.onTemperature(temperature, humidity);
 
       return;
     }
@@ -632,22 +657,20 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
         if (logLevel <= 3) {log(`${name} addTemperatureCallbackToQueue (device no longer active, using existing temperature)`);}
       }
 
-      this.processQueuedTemperatureCallbacks(state.currentTemperature || 0);
+      this.answerWithLastTemperature();
 
       return;
     }
 
     // RMs that return no sensor reading (no sensor, timeout): release the queued HomeKit
     // callbacks with the last known value instead of leaving them hanging.
-    settle(log, `${name} temperature read`, Promise.resolve(device.checkTemperature()).then((r) => {if (r === null) {this.processQueuedTemperatureCallbacks(state.currentTemperature || 0);}}));
+    settle(log, `${name} temperature read`, Promise.resolve(device.checkTemperature()).then((r) => {if (r === null) {this.answerWithLastTemperature();}}));
     if (logLevel < 1) {log(`\x1b[34m[DEBUG]\x1b[0m ${name} addTemperatureCallbackToQueue (requested temperature from device, waiting)`);}
   }
 
   updateTemperatureFromFile() {
     const { config, host, log, logLevel, name, state } = this;
     const { temperatureFilePath, noHumidity, batteryAlerts } = config;
-    let humidity = null;
-    let temperature = null;
 
     if (logLevel <= 1) {log(`\x1b[34m[DEBUG]\x1b[0m ${name} updateTemperatureFromFile reading file: ${temperatureFilePath}`);}
 
@@ -656,25 +679,12 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
         if (logLevel <= 4) {log(`\x1b[31m[ERROR] \x1b[0m${name} updateTemperatureFromFile\n\n${err.message}`);}
       }
 
-      if (data === undefined || data.trim().length === 0) {
-        if (logLevel <= 3) {log(`\x1b[33m[WARNING]\x1b[0m ${name} updateTemperatureFromFile error reading file: ${temperatureFilePath}, using previous Temperature`);}
-        if (!noHumidity) {humidity = (state.currentHumidity || 0);}
-        temperature = (state.currentTemperature || 0);
-      }
+      const reading = parseReadingFile(data);
+      const temperature = reading.plain ?? reading.temperature;
+      const humidity = noHumidity ? null : reading.humidity;
+      if (reading.battery !== undefined && batteryAlerts) {state.batteryLevel = reading.battery;}
 
-      const lines = data.split(/\r?\n/);
-      if (/^[0-9]+\.*[0-9]*$/.test(lines[0])) {
-        temperature = parseFloat(data);
-      } else {
-        lines.forEach((line) => {
-          if (-1 < line.indexOf(':')) {
-            const value = line.split(':');
-            if (value[0] == 'temperature') {temperature = parseFloat(value[1]);}
-            if (value[0] == 'humidity' && !noHumidity) {humidity = parseFloat(value[1]);}
-            if (value[0] == 'battery' && batteryAlerts) {state.batteryLevel = parseFloat(value[1]);}
-          }
-        });
-      }
+      if (temperature === undefined && logLevel <= 3) {log(`\x1b[33m[WARNING]\x1b[0m ${name} updateTemperatureFromFile found no temperature in ${temperatureFilePath}, using the previous one`);}
 
       if (logLevel <= 1) {log(`\x1b[34m[DEBUG]\x1b[0m ${name} updateTemperatureFromFile (parsed temperature: ${temperature} humidity: ${humidity})`);}
 
@@ -688,7 +698,6 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
 
     var W1PATH = "/sys/bus/w1/devices";
     var fName = W1PATH + "/" + w1DeviceID + "/w1_slave";
-    var temperature;
 
     if (logLevel <= 1) {log(`\x1b[34m[DEBUG]\x1b[0m ${name} updateTemperatureFromW1 reading file: ${fName}`);}
 
@@ -697,13 +706,8 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
         if (logLevel <= 4) {log(`\x1b[31m[ERROR] \x1b[0m${name} updateTemperatureFromW1\n\n${err.message}`);}
       }
 
-      if (data.includes("t=")) {
-        var matches = data.match(/t=([0-9]+)/);
-        temperature = parseInt(matches[1]) / 1000;
-      } else {
-        if (logLevel <= 4) {log(`\x1b[33m[WARNING]\x1b[0m ${name} updateTemperatureFromW1 error reading file: ${fName}, using previous Temperature`);}
-        temperature = (state.currentTemperature || 0);
-      }
+      const temperature = parseW1(data);
+      if (temperature === undefined && logLevel <= 4) {log(`\x1b[33m[WARNING]\x1b[0m ${name} updateTemperatureFromW1 found no temperature in ${fName}, using the previous one`);}
 
       if (logLevel <= 1) {log(`\x1b[34m[DEBUG]\x1b[0m ${name} updateTemperatureFromW1 (parsed temperature: ${temperature})`);}
       this.onTemperature(temperature);
@@ -727,8 +731,9 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
     const { config, serviceManager, state } = this;
     const { noHumidity } = config;
 
-    serviceManager.updateCharacteristic(Characteristic.CurrentTemperature, state.currentTemperature ?? 0); // HAP needs a finite number
-    if (!noHumidity) { serviceManager.updateCharacteristic(Characteristic.CurrentRelativeHumidity,state.currentHumidity); }
+    // HAP needs a finite number
+    if (Number.isFinite(state.currentTemperature)) { serviceManager.updateCharacteristic(Characteristic.CurrentTemperature, state.currentTemperature); }
+    if (!noHumidity && Number.isFinite(state.currentHumidity)) { serviceManager.updateCharacteristic(Characteristic.CurrentRelativeHumidity,state.currentHumidity); }
   }
 
   getCurrentTemperature(callback) {

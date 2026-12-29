@@ -30,7 +30,7 @@ For more detail set **Log detail → Debug** in the plugin settings, save and re
 
 ## A tile turns back by itself
 
-You tap, the tile changes and a moment later goes back. The BroadLink didn't confirm the code (the log says "not confirmed by the BroadLink"), so the plugin shows the previous state again rather than one the device never got. Check that the BroadLink is powered and on Wi-Fi, and see [connection options](advanced/platform.md?id=connection-options) for a slow network.
+You tap, the tile changes and a moment later goes back. The BroadLink didn't confirm the code (the log says "not confirmed by the BroadLink"), so the plugin shows the previous state again rather than one the device never got. If the log says "there is no code for it in the config" instead, learn that code (for example that temperature of an AC). Otherwise check that the BroadLink is powered and on Wi-Fi, and see [connection options](advanced/platform.md?id=connection-options) for a slow network.
 
 ## The device reacts twice / turns back off
 
@@ -63,7 +63,7 @@ When several codes are sent in a row, some devices miss one. BroadLink Hub alrea
 
 ## The air conditioner shows the wrong temperature
 
-- **0 °C or a frozen value**: your BroadLink has no temperature sensor (RM mini, RM4 mini without the cable, RM Pro). Use another [temperature source](advanced/sensors.md), or set `pseudoDeviceTemperature`.
+- **0 °C or a frozen value**: there is [no reading](advanced/sensors.md?id=no-reading). Most often your BroadLink has no temperature sensor (RM mini, RM4 mini without the cable, RM Pro). Use another [temperature source](advanced/sensors.md), or set `pseudoDeviceTemperature`.
 - **Slightly off**: correct it with `temperatureAdjustment` (for example `-1.5`).
 
 ## RF learning never finds a frequency

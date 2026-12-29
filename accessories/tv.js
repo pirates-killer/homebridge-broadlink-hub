@@ -119,6 +119,11 @@ class TVAccessory extends BroadlinkRMAccessory {
     this.checkAutoOnOff();
   }
   
+  // See switch.js
+  afterRevert(propertyName) {
+    if (propertyName === 'switchState') {this.checkAutoOnOff();}
+  }
+
   async checkPingGrace () {
     await catchDelayCancelError(async () => {
       const { config, log, name, state, serviceManager } = this;
@@ -228,8 +233,15 @@ class TVAccessory extends BroadlinkRMAccessory {
           return;
         }
 
+        const previousInput = this.state.input;
         this.state.input = newValue;
-        this.performSend(data.inputs[newValue].data);
+
+        // Not confirmed: the TV is still on the previous input
+        this.performSend(data.inputs[newValue].data).then((confirmed) => {
+          if (confirmed || this.state.input !== newValue) {return;}
+          this.state.input = previousInput;
+          this.serviceManager.updateCharacteristic(Characteristic.ActiveIdentifier, previousInput || 0);
+        });
 
         callback(null);
       });

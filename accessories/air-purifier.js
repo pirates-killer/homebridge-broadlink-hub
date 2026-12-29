@@ -4,9 +4,16 @@ const FanAccessory = require('./fan');
 class AirPurifierAccessory extends FanAccessory {
 
   async setSwitchState (hexData, previousValue) {
-    super.setSwitchState(hexData, previousValue);
-    
-    this.updateCurrentState()
+    const confirmed = await super.setSwitchState(hexData, previousValue);
+
+    if (confirmed !== false) {this.updateCurrentState();}
+
+    return confirmed;
+  }
+
+  afterRevert (propertyName) {
+    super.afterRevert(propertyName);
+    if (propertyName === 'switchState') {this.updateCurrentState();}
   }
 
   // User requested a the target state be set
@@ -25,7 +32,7 @@ class AirPurifierAccessory extends FanAccessory {
   updateCurrentState() {
     const { log, name, state, serviceManager } = this;
 
-    if (state.switchState === true) {
+    if (state.switchState) { // HomeKit sends 1, not true
       log(`${name} updateCurrentState: changing to purifying`);
       state.currentState = Characteristic.CurrentAirPurifierState.PURIFYING_AIR
     } else {
@@ -84,8 +91,8 @@ class AirPurifierAccessory extends FanAccessory {
       setMethod: this.setCharacteristicValue,
       bind: this,
       props: {
-        onData: targetStateManual,
-        offData: targetStateAuto,
+        onData: targetStateAuto, // TargetAirPurifierState: 1 = auto, 0 = manual
+        offData: targetStateManual,
         setValuePromise: this.setTargetState.bind(this)
       }
     });

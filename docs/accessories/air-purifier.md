@@ -8,7 +8,7 @@
 | --- | --- |
 | `on`, `off` | Power. |
 | `fanSpeedNN` | Speeds, as for the [fan](accessories/fan.md?id=codes). |
-| `targetStateAuto`, `targetStateManual` | Sent when switching between Auto and Manual mode. |
+| `targetStateAuto`, `targetStateManual` | Sent when switching between Auto and Manual mode. Before 0.4.1 these two were swapped: if you swapped them in your config to make it work, swap them back. |
 | `swingToggle` | Swing / oscillation. |
 | `lockControls`, `unlockControls` | Child lock (physical controls). |
 

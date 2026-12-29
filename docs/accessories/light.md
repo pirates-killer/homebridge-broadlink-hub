@@ -8,7 +8,7 @@
 | --- | --- |
 | `on` | Sent when the light turns on. |
 | `off` | Sent when it turns off. |
-| `brightnessNN` | Brightness steps, for example `brightness25`, `brightness50`, `brightness100`. The slider sends the closest one. |
+| `brightnessNN` | Brightness steps, for example `brightness25`, `brightness50`, `brightness100`. The slider sends the closest one. Without any, the light can be switched but not dimmed. |
 | `hueNN` | Colours by hue angle 0–359, for example `hue0` (red), `hue120` (green), `hue240` (blue). Adding any `hue` code shows a colour picker. |
 | `white` | Sent when the colour picker's saturation goes to white. |
 

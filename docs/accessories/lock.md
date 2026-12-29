@@ -20,6 +20,12 @@
 
 ?> HomeKit asks for confirmation (and Face ID / passcode for remote access) before unlocking, like for any lock.
 
+## When a code doesn't get through
+
+If the BroadLink doesn't confirm the code, the Home app gets an error and the lock keeps showing what it was; it never shows *locked* for a code that failed. This also goes for `autoLockDelay`: the lock then stays *unlocked*, with a warning in the log.
+
+!> IR and RF are one-way. The plugin knows that the BroadLink transmitted the code, not that the lock received it. Don't rely on the tile alone for security.
+
 ## Example
 
 ```json
