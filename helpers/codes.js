@@ -16,4 +16,10 @@ const codesOf = (value) => {
 /** Is there anything to send in this config value? */
 const hasCode = (value) => codesOf(value).some(({ data }) => Boolean(data));
 
-module.exports = { codesOf, hasCode };
+/** One button for both, like a power button: sending it again switches the device over. */
+const sameCode = (a, b) => {
+  const codes = (value) => codesOf(value).map(({ data }) => data).join();
+  return hasCode(a) && codes(a) === codes(b);
+};
+
+module.exports = { codesOf, hasCode, sameCode };

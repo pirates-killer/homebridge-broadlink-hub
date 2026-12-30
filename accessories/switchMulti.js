@@ -1,7 +1,6 @@
 const ServiceManagerTypes = require('../helpers/serviceManagerTypes');
 const delayForDuration = require('../helpers/delayForDuration')
 const SwitchAccessory = require('./switch');
-const catchDelayCancelError = require('../helpers/catchDelayCancelError');
 const { codesOf } = require('../helpers/codes');
 
 class SwitchMultiAccessory extends SwitchAccessory {
@@ -11,10 +10,8 @@ class SwitchMultiAccessory extends SwitchAccessory {
 
     const { data } = this
 
-    if (!Array.isArray(data)) {return log('The "switch-multi" type requires the config value for "data" to be an array of hex codes.')}
+    if (!Array.isArray(data) && !(data && (Array.isArray(data.on) || Array.isArray(data.off)))) {log('The "switch-multi" type requires the config value for "data" to be an array of hex codes.');}
   }
-
-  checkStateWithPing () { }
 
   setDefaults () {
     super.setDefaults();
@@ -24,43 +21,21 @@ class SwitchMultiAccessory extends SwitchAccessory {
     config.interval = config.interval || 1;
   }
 
-  reset () {
-    super.reset();
-
-    // Clear Timeouts
-    if (this.intervalTimeoutPromise) {
-      this.intervalTimeoutPromise.cancel();
-      this.intervalTimeoutPromise = null;
-    }
-  }
-
-  async setSwitchState (hexData) {
-    const { config } = this;
-    const { interval } = config;
-
-    if (!hexData) {
-      this.checkAutoOnOff();
-
-      return;
-    }
-    
+  async sendSwitchCodes (hexData) {
+    const { interval } = this.config;
     const codes = codesOf(hexData);
     const sends = [];
 
-    await catchDelayCancelError(async () => { 
-      // Itterate through each hex config in the array
-      for (let index = 0; index < codes.length; index++) {
-        sends.push(this.sendCode(codes[index].data));
+    // Itterate through each hex config in the array
+    for (let index = 0; index < codes.length; index++) {
+      sends.push(this.sendCode(codes[index].data));
 
-        if (index < codes.length - 1) {
-          this.intervalTimeoutPromise = delayForDuration(interval);
-          await this.intervalTimeoutPromise;
-        }
+      if (index < codes.length - 1) {
+        this.intervalTimeoutPromise = delayForDuration(interval);
+        await this.intervalTimeoutPromise;
       }
-    })
+    }
     await Promise.all(sends);
-
-    this.checkAutoOnOff();
   }
 
   setupServiceManager () {
@@ -79,8 +54,8 @@ class SwitchMultiAccessory extends SwitchAccessory {
       setMethod: this.setCharacteristicValue,
       bind: this,
       props: {
-        onData: Array.isArray(data) ? data : data.on,
-        offData: Array.isArray(data) ? undefined : data.off,
+        onData: Array.isArray(data) ? data : data && data.on,
+        offData: Array.isArray(data) ? undefined : data && data.off,
         setValuePromise: this.setSwitchState.bind(this)
       }
     });

@@ -2,12 +2,16 @@
 
 const { setup } = require('./setup');
 const delayForDuration = require('../../helpers/delayForDuration');
+const persistentState = require('../../base/helpers/persistentState');
 
 /** An accessory on a fake BroadLink, driven the way HomeKit does it. */
-const make = (Type, config) => {
-  const { device } = setup();
+const make = (Type, config, { saved, device = setup().device } = {}) => {
   const lines = [];
-  const accessory = new Type((line) => lines.push(line), { isUnitTest: true, persistState: false, noHistory: true, name: 'Test', host: device.host.address, ...config });
+  if (saved) {
+    persistentState.save({ host: device.host.address, name: 'Test', state: { ...saved } });
+    config = { persistState: true, ...config };
+  }
+  const accessory = new Type((line) => {lines.push(line);}, { isUnitTest: true, persistState: false, noHistory: true, name: 'Test', host: device.host.address, ...config });
   const char = (c) => accessory.serviceManager.getCharacteristic(c);
   return {
     accessory, device, lines, state: accessory.state,
@@ -19,6 +23,11 @@ const make = (Type, config) => {
     logged: (pattern) => lines.some((l) => pattern.test(l)),
   };
 };
+
+/** The accessory as it is after a restart of Homebridge that remembered this state. */
+const restart = (Type, config, saved, device) => make(Type, config, { saved, device });
+/** The same, with "resendDataAfterReload". */
+const resend = (Type, config, saved, device) => restart(Type, { resendDataAfterReload: true, resendDataAfterReloadDelay: .05, ...config }, saved, device);
 
 /** In a describe(): a promise that rejects with nobody listening would stop Homebridge, so it fails the test. */
 const failOnBackgroundErrors = () => {
@@ -34,4 +43,4 @@ const failOnBackgroundErrors = () => {
 
 const NO_RESPONSE = -70402; // HAPStatus.SERVICE_COMMUNICATION_FAILURE
 
-module.exports = { make, failOnBackgroundErrors, wait: delayForDuration, NO_RESPONSE };
+module.exports = { make, restart, resend, failOnBackgroundErrors, wait: delayForDuration, NO_RESPONSE };

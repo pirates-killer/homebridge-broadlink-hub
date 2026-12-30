@@ -28,7 +28,7 @@ class TemperatureSensorAccessory extends AirconAccessory {
     config.humidityAdjustment = config.humidityAdjustment || 0;
 
     // ignore Humidity if set to not use it, or using Temperature source that doesn't support it
-    if(config.noHumidity || config.w1Device || config.pseudoDeviceTemperature){
+    if(config.noHumidity || config.w1DeviceID || config.w1Device || config.pseudoDeviceTemperature !== undefined){
       state.currentHumidity = null;
       config.noHumidity = true;
     } else {
@@ -64,7 +64,8 @@ class TemperatureSensorAccessory extends AirconAccessory {
   getBatteryLevel (callback) {
     const { config, name, state, log, logLevel } = this;
     if (logLevel <=1) {log(`\x1b[34m[DEBUG]\x1b[0m ${name} Battery Level:`,state.batteryLevel);}
-    callback(null, parseFloat(state.batteryLevel));
+    const level = parseFloat(state.batteryLevel);
+    callback(null, Number.isFinite(level) ? level : 100); // HAP needs a finite number
   }
   
   // Service Manager Setup

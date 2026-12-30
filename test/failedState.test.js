@@ -40,7 +40,7 @@ describe('failed codes: lock', () => {
     t.device.failSends = ['LOCK'];
     await t.tap(Characteristic.LockTargetState, 0);
     await wait(0.6);
-    expect(t.sent()).to.deep.equal(['UNLOCK', 'LOCK']);
+    expect(t.sent().slice(0, 3)).to.deep.equal(['UNLOCK', 'LOCK', 'LOCK']); // and it is tried again
     expect(t.state.lockCurrentState).to.equal(0);
     expect(t.state.lockTargetState).to.equal(0);
   });
@@ -156,7 +156,7 @@ describe('failed codes: garage door', () => {
     t.device.failSends = ['CLOSE'];
     await t.tap(Characteristic.TargetDoorState, 0);
     await wait(0.8);
-    expect(t.sent()).to.deep.equal(['OPEN', 'CLOSE']);
+    expect(t.sent().slice(0, 3)).to.deep.equal(['OPEN', 'CLOSE', 'CLOSE']); // and it is tried again
     expect(t.state.doorCurrentState).to.equal(0);
   });
 
@@ -226,7 +226,7 @@ describe('failed codes: fan and air purifier', () => {
 
   it('the speed goes back, and the same speed is sent on the next try', async () => {
     const t = make(A.Fan, { speedSettle: 0.05, data });
-    t.state.switchState = 1;
+    await t.tap(Characteristic.Active, 1);
     await t.tap(Characteristic.RotationSpeed, 20);
     await wait(0.1);
     t.device.failSends = true;
@@ -237,7 +237,7 @@ describe('failed codes: fan and air purifier', () => {
     t.device.failSends = false;
     await t.tap(Characteristic.RotationSpeed, 80);
     await wait(0.1);
-    expect(t.sent()).to.deep.equal(['F20', 'F80', 'F80']);
+    expect(t.sent()).to.deep.equal(['ON', 'F20', 'F80', 'F80']);
     expect(t.shows(Characteristic.RotationSpeed)).to.equal(80);
   });
 
@@ -268,7 +268,9 @@ describe('failed codes: fan and air purifier', () => {
     const t = make(A.AirPurifier, { data: { ...data, targetStateAuto: 'AUTO', targetStateManual: 'MANUAL' } });
     t.state.targetState = 0;
     await t.tap(Characteristic.TargetAirPurifierState, Characteristic.TargetAirPurifierState.AUTO);
+    await wait(0.02);
     await t.tap(Characteristic.TargetAirPurifierState, Characteristic.TargetAirPurifierState.MANUAL);
+    await wait(0.02);
     expect(t.sent()).to.deep.equal(['AUTO', 'MANUAL']);
   });
 });
@@ -324,6 +326,7 @@ describe('failed codes: light, switch, TV', () => {
     await t.tap(Characteristic.On, true);
     await wait(0.1);
     await t.tap(Characteristic.On, false);
+    await wait(0.02);
     expect(t.sent()).to.deep.equal(['ON', 'OFF']);
     expect(t.logged(/ERROR/)).to.equal(false);
   });

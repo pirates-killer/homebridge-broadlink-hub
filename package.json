@@ -1,7 +1,7 @@
 {
   "name": "homebridge-broadlink-hub",
   "displayName": "BroadLink Hub",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Fast, reliable Apple Home control for BroadLink RM remotes (RM mini, RM Pro, RM4, RM4 Pro): switches, lights, fans, TVs, air conditioners and more over IR and RF, with code learning in the Homebridge UI. Drop-in successor to homebridge-broadlink-rm.",
   "license": "Apache-2.0",
   "author": "pirates-killer",
@@ -51,7 +51,7 @@
     "homebridge": "^1.8.0 || ^2.0.0"
   },
   "scripts": {
-    "test": "node scripts/known-options.js --check && mocha --exit --require test/known-legacy-failures.js \"test/**/*.test.js\"",
+    "test": "node scripts/known-options.js --check && mocha --exit --parallel --jobs 4 \"test/**/*.test.js\"",
     "test:core": "mocha --exit test/protocol.test.js test/persistence.test.js",
     "test:e2e": "node test/e2e/hb2-smoke.js",
     "lint": "eslint .",

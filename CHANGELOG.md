@@ -2,6 +2,58 @@
 
 All notable changes to this project are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.4.3] - 2026-12-30
+
+Homebridge's review found two cases where a code goes out, or doesn't, when nobody expects it. This version checks the same question for every accessory type and every option: *what if* Homebridge restarts, the device is off, Home already shows that state, two taps come together, or the BroadLink is away?
+
+### Fixed
+
+**After a restart with `resendDataAfterReload`**
+- A device that was **off** only gets its off code. A heater-cooler, light, fan, air purifier or humidifier also got its temperature, brightness or speed, which could turn it on.
+- Nothing is **unlocked or opened** again, blinds don't get *stop*, swing is not switched over, and a device with one button for on and off is left alone.
+- A light gets its brightness and colour back, an AC with mode buttons its mode. It waits for a BroadLink that starts later, and a new accessory sends nothing.
+
+**After any restart**
+- An automatic off, on, lock or close that was waiting is no longer forgotten.
+- A door or lock that was moving is shown where it ended. A blind that was moving is shown fully open or closed, as nothing stopped it.
+- A fan with `alwaysResetToDefaults` keeps showing its speed.
+
+**Asking for the state Home already shows**
+- A **lock** sends its code, for a door that was opened with a key.
+- A **one-button** lock or garage door (the same code for both) doesn't: closing a closed door used to open it.
+- `"preventResendHex": false` works for every type, and an AC with `preventResendHex` doesn't repeat the same temperature.
+
+**While the device is off**
+- Heater-cooler: a new mode, temperature, speed or swing is only saved. It used to send a code that could turn the device on.
+- Fan: a speed waits for the next "on". Speed 0 turns the fan off; it used to send the lowest speed.
+- Light: brightness 0 turns the light off once. It could no longer be turned on afterwards.
+
+**Taps and scenes**
+- An AC scene with a mode **and a temperature** uses that temperature, not the default of the mode.
+- Turning a heater-cooler off within a second of turning it on keeps it off.
+- "Off" during a list of codes for "on" is sent completely, and nothing of "on" follows.
+- A light gets its `onDelay` when "on" comes with a brightness, white and colours are never mixed up, and a colour also turns off the `exclusives`.
+- A one-button fan (`speedCycle`) counts from the right speed after a restart.
+- A `delay` of 9 seconds or more no longer shows *No Response*.
+
+**When the BroadLink is away, or a code fails**
+- An automatic off, lock or close waits until the BroadLink is back, and an automatic lock or close that failed is tried again.
+- A door, lock or blind that is moving no longer stays on *opening* or *closing*.
+- Swing, direction and child lock without a code go back instead of showing a state the device doesn't have. TV keys show *No Response*, like the other controls.
+
+**Automatic off and ping**
+- Fans turn off automatically also when their speed wasn't changed. A change of speed or colour no longer cancels an automatic off.
+- Ping only sends a code when the device really changed, and `pingGrace` counts from the last tap.
+
+**Sensors and humidifiers**
+- An MQTT reading is shown, and acted on, when it arrives. It used to wait for the next check, up to 10 minutes. The heater-cooler and humidity sensor also read again by themselves.
+- A 1-Wire sensor and a plain MQTT temperature no longer show a humidity.
+- A new humidifier no longer shows *off* right after it is turned on, and starts in the mode that Home shows. One without a `fanOnly` code goes on again after a pause.
+
+### Changed
+- `disableAutomaticOff` / `disableAutomaticOn` also work for fans, `stepSize` for every fan type, and `stateless` for the older multi and repeat switches.
+- The documentation now says what `allowResend` does for each type. It was only the default for some.
+
 ## [0.4.2] - 2026-12-29
 
 More from Homebridge's review: what happens after a power cut, when Homebridge is ready before the router and the BroadLink.

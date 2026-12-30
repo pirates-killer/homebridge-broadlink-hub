@@ -24,7 +24,7 @@
 | `stepSize` | `1` | Granularity of the speed slider in percent (1–100). |
 | `speedSteps` | — | Number of speed levels. Sets `stepSize` to 100 / `speedSteps`, so the slider has exactly that many positions. |
 | `speedCycle` | `false` | For fans whose remote has one "speed" button that cycles through the levels: the plugin sends the `fanSpeed` code as many times as needed to reach the chosen level, wrapping around after the highest (needs `speedSteps`). |
-| `defaultSpeedStep` | — | Speed level (in `speedSteps`) to use when turned on. |
+| `defaultSpeedStep` | — | Speed level (in `speedSteps`) the fan starts at when turned on. With `speedCycle` the plugin counts from there. |
 | `onWithSpeed` | `"auto"` | What to send when the fan is turned on with a speed: `"auto"`, `"speed"` or `"both"`. See [turning on](accessories/fan.md?id=turning-on). |
 | `speedSettle` | `0.8` | Seconds to wait for the speed slider to settle before sending. The Home app sends a speed while the slider is still moving and then the final one; sent back to back, many fans act only on the first. `0` sends every value at once (the old behaviour). |
 | `defaultFanSpeed` | `100` | Speed (percent) to restore with `alwaysResetToDefaults`. |
@@ -54,8 +54,11 @@ speed, send** in the fan's settings (`onWithSpeed`, since 0.4.0) decides which c
 | Only the speed code | `"speed"` | Only the speed code. For fans that start when a speed button is pressed. |
 | The On code, then the speed code | `"both"` | Always both. For fans that ignore the speed buttons while off. |
 
-If "on" comes without a speed, the `on` code is always sent. With `speedCycle` or `"speedSettle": 0`
-both codes are sent, whatever the setting.
+If "on" comes without a speed, the `on` code is sent.
+
+A speed that is set while the fan is off is only remembered, because a speed button starts many fans. It goes out with the next "on". Speed 0 turns the fan off.
+
+With `speedCycle` both codes are sent, whatever the setting.
 
 ## Example
 

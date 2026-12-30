@@ -24,7 +24,11 @@ A tap without a code for it gives an error and changes nothing. The exception is
 
 ## When a code doesn't get through
 
-If the BroadLink doesn't confirm the code, the Home app gets an error and the lock keeps showing what it was; it never shows *locked* for a code that failed. This also goes for `autoLockDelay`: the lock then stays *unlocked*, with a warning in the log.
+If the BroadLink doesn't confirm the code, the Home app gets an error and the lock keeps showing what it was; it never shows *locked* for a code that failed. This also goes for `autoLockDelay`: the lock then stays *unlocked*, with a warning in the log, and is tried again after the same time.
+
+## One button for both
+
+If `lock` and `unlock` are the same code, the plugin only sends it when Home shows the other state, and never by itself after a failure or a restart: it might unlock.
 
 !> IR and RF are one-way. The plugin knows that the BroadLink transmitted the code, not that the lock received it. Don't rely on the tile alone for security.
 

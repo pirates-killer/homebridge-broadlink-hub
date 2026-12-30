@@ -20,11 +20,18 @@ npm run test:e2e -- <storage-dir> --bench
 | `test/lateDevice.test.js` | The BroadLink starts later than Homebridge, or comes back at another address; locks and garage doors without a code |
 | `test/readings.test.js` | Missing files, offline MQTT, non-numbers and negative values never count as 0 or start heating |
 | `test/package.test.js` | Packs the plugin like `npm publish`, unpacks it alone, loads it, and checks every relative import targets a shipped file |
-| legacy suites | Accessory behaviour inherited from homebridge-broadlink-rm (tests that also fail on its last release are listed in `test/known-legacy-failures.js` and skipped) |
+| `test/whatIfRestart.test.js` | Every accessory type in every state after a restart, with and without `resendDataAfterReload`, and a restart in the middle of something |
+| `test/whatIfTaps.test.js` | A tap for the state Home already shows, while the device is off, right after another one, or without a code |
+| `test/whatIfTimers.test.js` | Automatic off / lock / close, ping, MQTT and sensors at an awkward moment |
+| `test/whatIfOptions.test.js` | Every option of every type. Fails if an option is in no test at all |
+| `test/whatIfRandom.test.js` | Random options, taps, scenes, failing codes, outages and restarts against a simulated device; at the end Home must show what that device does. `WHAT_IF_SEED=5000 WHAT_IF_RUNS=300` tries others |
+| legacy suites | Accessory behaviour inherited from homebridge-broadlink-rm |
 
 The RM simulator (`test/sim/rmSimulator.js`) answers like a real RM over UDP and has knobs for failure modes: `dropNext` (request lost), `muteNext` (reply lost after executing), `replyDelay`, `reboot()` (session lost → −7), `locked`, `dropHellos`, `learnDelay` / `frequencyDelay` (simulated button presses), `sensor`. Run it standalone with `node test/sim/rmSimulator.js 47123`.
 
 `test:e2e` boots real Homebridge with the `config.json` in `<storage-dir>` against the RM simulator. The config's first `hosts` entry must point at `127.0.0.1:<port>`, and the bridge should be bound to `lo`. It drives switches, fan, AC, lock (including a code the RM doesn't confirm) and TV over HAP, power-cycles the simulated RM, fails on any Homebridge/HAP warning, and with `--bench` prints tap-to-code latency.
+
+`node test/e2e/what-if.js` does the most important what-ifs with real scenes and real restarts of Homebridge. Run it, like the other e2e tests, where nothing else uses its ports.
 
 ## 2. Settings page in a browser
 

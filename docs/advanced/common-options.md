@@ -10,14 +10,39 @@ These work on every accessory type, in addition to the type's own options in the
 | `host` | first device found | Which BroadLink sends the codes: its IP address or MAC. Needed when you have more than one. |
 | `disabled` | `false` | Keep the accessory in the config but don't add it to the Home app. |
 | `persistState` | `true` | Remember the accessory's state (on/off, speed, mode, temperature…) across restarts. |
-| `resendDataAfterReload` | `false` | After a restart, send the codes for the remembered state again. Needs `persistState`. Old name: `resendHexAfterReload`. |
-| `resendDataAfterReloadDelay` | `2` | Seconds to wait after startup before resending (gives the BroadLink time to connect). |
-| `allowResend` | `true` | Send the code even if the Home app asks for the state the accessory is already in. `false` skips it. Old name (inverted): `preventResendHex`. |
+| `resendDataAfterReload` | `false` | After a restart, send the codes for the remembered state again, as soon as the BroadLink is found. See [After a restart](advanced/common-options.md?id=after-a-restart). Needs `persistState`. Old name: `resendHexAfterReload`. |
+| `resendDataAfterReloadDelay` | `2` | Seconds to wait after startup before that. |
+| `allowResend` | see [below](advanced/common-options.md?id=asking-for-the-same-state) | Send the code even if the Home app asks for the state the accessory is already in. Old name (inverted): `preventResendHex`. |
 | `delay` | `0` | Seconds to wait before sending, for every change. |
 | `logLevel` | `info` | This accessory's log detail: `trace`, `debug`, `info`, `warning`, `error`, `critical`, `none`. |
 | `debug` | `false` | Shortcut for `logLevel: debug`. |
 | `disableLogs` | `false` | Shortcut for `logLevel: none`. |
 | `noHistory` | `false` | Accessories with Eve history (AC, heater-cooler, humidifier, sensors): don't record history. |
+
+## Asking for the same state
+
+Somebody opens a door with a key, or uses the original remote, and Home doesn't know. Should "lock" in a scene then send the code, although Home already shows *locked*?
+
+| Accessory | Without `allowResend` |
+| --- | --- |
+| Lock, garage door, heater-cooler, air conditioner | Sends it. |
+| The others (switch, outlet, light, fan, TV, purifier, humidifier, blinds) | Skips it. Set `"allowResend": true` to send it. |
+| Any of them with **one button for both** (the same code for on and off, lock and unlock, open and close) | Skips it: the code would switch the device over. |
+
+`"allowResend": false` skips it everywhere, `"allowResend": true` always sends it, also with one button.
+
+## After a restart
+
+Homebridge remembers the state of every accessory (`persistState`). After a restart:
+
+- An automatic off, on, lock or close (`enableAutoOff`, `enableAutoOn`, `autoLockDelay`, `autoCloseDelay`) that was waiting starts again, with its full time.
+- With `resendDataAfterReload` the state is sent again:
+  - a device that was off gets only its **off** code. Its speed, brightness, mode or temperature is kept for when it goes on;
+  - a device that was on gets **on** and its settings;
+  - a lock or garage door gets **lock** or **close**. It is never unlocked or opened by itself, and blinds and windows never move by themselves;
+  - swing has one code that switches it over, so it is not sent.
+
+With one button for both states none of this happens, as nobody can know what that button would do.
 
 ## MQTT options
 

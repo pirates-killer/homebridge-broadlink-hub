@@ -49,14 +49,14 @@ If none exists, nothing is sent, the tile goes back to what it showed and the lo
 | `maxTemperature` | `50` | Highest settable temperature. |
 | `tempStepSize` | `1` | Step of the temperature control (for example `0.5`). |
 | `units` | `c` | Display units in the Home app: `c` or `f`. Codes are always keyed in the remote's units. |
-| `defaultCoolTemperature` | `16` | Temperature used when switching to Cool, and the fallback cool code. |
-| `defaultHeatTemperature` | `30` | Temperature used when switching to Heat, and the fallback heat code. |
+| `defaultCoolTemperature` | `16` | Temperature used when switching to Cool without choosing one, and the fallback cool code. A scene with a mode and a temperature uses its own temperature. |
+| `defaultHeatTemperature` | `30` | The same for Heat. |
 | `heatTemperature` | `22` | For mode-less fallbacks: temperatures at or above this count as heating. |
 | `replaceAutoMode` | — | Use `cool` or `heat` instead of Auto (for example when Siri turns the AC on in Auto). |
 | `heatOnly`, `coolOnly` | `false` | Offer only one mode in the Home app. |
 | `turnOnWhenOff` | `false` | Send `on` first when the AC is off (alias `sendOnWhenOff`). |
-| `ignoreTemperatureWhenOff` | `false` | Changing the temperature while off doesn't send anything (and doesn't turn the AC on). |
-| `preventResendHex` | `false` | Don't resend a code for the state the AC is already in (alias for `allowResend: false`). |
+| `ignoreTemperatureWhenOff` | `false` | Accepted for compatibility: a temperature that is changed while the AC is off never sends anything. |
+| `preventResendHex` | `false` | Don't resend a code for the mode and temperature the AC is already at (alias for `allowResend: false`). |
 | `enableAutoOff`, `onDuration` | `false`, `60` | Turn the AC off automatically after `onDuration` seconds. |
 | `autoHeatTemperature` | — | Turn on in Heat when the room drops below this. Needs a [real reading](advanced/sensors.md?id=no-reading). |
 | `autoCoolTemperature` | — | Turn on in Cool when the room rises above this. Needs a real reading. |

@@ -22,7 +22,7 @@ Available on **switch**, **outlet**, **fan** and **TV** accessories.
 | `pingFrequency` | `1` | Seconds between checks. |
 | `pingGrace` | `10` | After a tap, ignore ping results for this many seconds; the device needs time to boot or shut down, and would otherwise flip the tile back. |
 | `pingUseArp` | `false` | Check the system ARP table instead of sending ICMP ping. Use for devices that don't answer ping. |
-| `pingIPAddressStateOnly` | `false` | `true`: only update the tile. `false`: also send the on/off code when the detected state changes (rarely what you want). |
+| `pingIPAddressStateOnly` | `false` | `true`: only update the tile. `false`: also send the on/off code, once, when the detected state changes (rarely what you want). |
 
 Outlets use the result for **In Use** rather than power.
 

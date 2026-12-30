@@ -1,26 +1,26 @@
 const ServiceManagerTypes = require('../helpers/serviceManagerTypes');
-const BroadlinkRMAccessory = require('./accessory');
-const catchDelayCancelError = require('../helpers/catchDelayCancelError');
-const delayForDuration = require('../helpers/delayForDuration');
-const ping = require('../helpers/ping');
-const arp = require('../helpers/arp')
+const { codesOf, hasCode, sameCode } = require('../helpers/codes');
+const PoweredAccessory = require('./powered');
 
-class FanAccessory extends BroadlinkRMAccessory {
+const SPEED_KEY = /^fanSpeed(\d+)$/;
+
+const nextTick = () => new Promise((resolve) => {setImmediate(resolve);});
+
+class FanAccessory extends PoweredAccessory {
+
   constructor(log, config = {}, serviceManagerType) {
     super(log, config, serviceManagerType);
+    this.actual.lastSpeed = this.state.fanSpeed;
+  }
 
-    if (!config.isUnitTest) {this.checkPing(ping);}
+  powerCharacteristic() {
+    return Characteristic.Active;
   }
 
   setDefaults() {
+    super.setDefaults();
     const { config, state } = this;
-    config.pingFrequency = config.pingFrequency || 1;
-    config.pingGrace = config.pingGrace || 10;
 
-    config.offDuration = config.offDuration || 60;
-    config.onDuration = config.onDuration || 60;
-
-    // Defaults
     config.showSwingMode = config.hideSwingMode === true || config.showSwingMode === false ? false : true;
     config.showRotationDirection = config.hideRotationDirection === true || config.showRotationDirection === false ? false : true;
     config.stepSize = isNaN(config.stepSize) || config.stepSize > 100 || config.stepSize < 1 ? 1 : config.stepSize;
@@ -37,178 +37,157 @@ class FanAccessory extends BroadlinkRMAccessory {
     // Which codes go out when the Home app turns the fan on and sets a speed in one tap
     if (!['auto', 'both', 'speed'].includes(config.onWithSpeed)) {config.onWithSpeed = 'auto';}
 
-    if (config.alwaysResetToDefaults) {
-      state.fanSpeed = (config.defaultFanSpeed !== undefined) ? config.defaultFanSpeed : 100;
-
-      if (config.defaultSpeedStep && config.stepSize) {
-        state.fanSpeed = config.defaultSpeedStep * config.stepSize;
-      }
-    }
+    // Only for a fan that is off: one that is running keeps its speed when Homebridge restarts
+    if (config.alwaysResetToDefaults && !state.switchState) {state.fanSpeed = this.defaultSpeed();}
   }
 
-  reset() {
-    super.reset();
-
-    this.stateChangeInProgress = true;
-
-    // Clear Timeouts
-    if (this.delayTimeoutPromise) {
-      this.delayTimeoutPromise.cancel();
-      this.delayTimeoutPromise = null;
-    }
-
-    if (this.autoOffTimeoutPromise) {
-      this.autoOffTimeoutPromise.cancel();
-      this.autoOffTimeoutPromise = null;
-    }
-
-    if (this.autoOnTimeoutPromise) {
-      this.autoOnTimeoutPromise.cancel();
-      this.autoOnTimeoutPromise = null;
-    }
-
-    if (this.pingGraceTimeout) {
-      this.pingGraceTimeout.cancel();
-      this.pingGraceTimeout = null;
-    }
-
-    if (this.serviceManager.getCharacteristic(Characteristic.Active) === undefined) {
-      this.serviceManager.setCharacteristic(Characteristic.Active, false);
-    }
-  }
-
-  checkAutoOnOff() {
-    this.reset();
-    this.checkPingGrace();
-    this.checkAutoOn();
-    this.checkAutoOff();
-  }
-
-  checkPing(ping) {
+  /** The speed to go back to when the fan turns off ("alwaysResetToDefaults"). */
+  defaultSpeed() {
     const { config } = this;
-    const { pingIPAddress, pingFrequency, pingUseArp } = config;
 
-    if (!pingIPAddress) {return;}
-
-    // Setup Ping/Arp-based State
-    if(!pingUseArp) {ping(pingIPAddress, pingFrequency, this.pingCallback.bind(this))}
-    else {arp(pingIPAddress, pingFrequency, this.pingCallback.bind(this))}
+    if (config.defaultSpeedStep && config.stepSize) {return config.defaultSpeedStep * config.stepSize;}
+    return config.defaultFanSpeed !== undefined ? config.defaultFanSpeed : 100;
   }
 
-  pingCallback(active) {
-    const { config, state, serviceManager } = this;
-
-    if (this.stateChangeInProgress){
-      return;
-    }
-
-    if (config.pingIPAddressStateOnly) {
-      state.switchState = active ? true : false;
-      serviceManager.updateCharacteristic(Characteristic.Active,state.switchState);
-
-      return;
-    }
-
-    const value = active ? true : false;
-    serviceManager.setCharacteristic(Characteristic.Active, value);
+  // Swing has one toggle code, so it is never sent again
+  settingsToResend() {
+    return ['rotationDirection', 'fanSpeed'];
   }
 
-  async checkPingGrace () {
-    await catchDelayCancelError(async () => {
-      const { config, log, name, state, serviceManager } = this;
-
-      const { pingGrace } = config;
-
-      if (pingGrace) {
-
-        this.pingGraceTimeoutPromise = delayForDuration(pingGrace);
-        await this.pingGraceTimeoutPromise;
-
-        this.stateChangeInProgress = false;
-      }
-    });
+  /** Show a speed without sending anything. */
+  showSpeed(speed) {
+    this.state.fanSpeed = speed;
+    // Not while HomeKit is still setting it, or its value would win
+    setImmediate(() => this.serviceManager.updateCharacteristic(Characteristic.RotationSpeed, this.state.fanSpeed));
   }
 
-  async checkAutoOff() {
-    await catchDelayCancelError(async () => {
-      const { config, log, logLevel, name, state, serviceManager } = this;
-      const { disableAutomaticOff, enableAutoOff, onDuration } = config;
-
-      if (state.switchState && enableAutoOff) {
-        if (logLevel <= 2) {log(`${name} setSwitchState: (automatically turn off in ${onDuration} seconds)`);}
-
-        this.autoOffTimeoutPromise = delayForDuration(onDuration);
-        await this.autoOffTimeoutPromise;
-
-        serviceManager.setCharacteristic(Characteristic.Active, false);
-      }
-    });
+  /** Speed 0 only means "off": keep the last real speed for when the fan goes on again. */
+  keepSpeed() {
+    if (this.state.fanSpeed !== 0 || !this.lastRealSpeed) {return;}
+    this.showSpeed(this.lastRealSpeed);
+    this.want.speed = this.lastRealSpeed !== this.actual.lastSpeed;
   }
 
-  async checkAutoOn() {
-    await catchDelayCancelError(async () => {
-      const { config, log, logLevel, name, state, serviceManager } = this;
-      const { disableAutomaticOn, enableAutoOn, offDuration } = config;
+  // The taps
 
-      if (!state.switchState && enableAutoOn) {
-        if (logLevel <= 2) {log(`${name} setSwitchState: (automatically turn on in ${offDuration} seconds)`);}
+  async setSwitchState() {
+    const { state } = this;
 
-        this.autoOnTimeoutPromise = delayForDuration(offDuration);
-        await this.autoOnTimeoutPromise;
+    this.want.power = true;
 
-        serviceManager.setCharacteristic(Characteristic.Active, true);
-      }
-    });
-  }
-
-  async setSwitchState(hexData, previousValue) {
-    const { config, state, serviceManager } = this;
-
-    // Turned off while a speed was waiting for the slider to settle: don't send it afterwards
-    if (!state.switchState) {this.cancelPendingSpeed();}
+    // Off: stop an "on" sequence. A speed that was still waiting goes out with the next "on".
     if (!state.switchState) {
-      this.lastFanSpeed = undefined;
-      this.turnedOnAt = undefined;
+      this.reset();
+      if (this.speedSettleTimer && state.fanSpeed !== 0) {this.want.speed = true;}
+      this.stopSettling();
+    } else if (state.fanSpeed === 0) {
+      this.stopSettling(); // at 0 a moment ago, and now on
     }
+    this.keepSpeed();
 
-    if (config.defaultSpeedStep && config.stepSize) {
-      this.lastFanSpeed = config.defaultSpeedStep * config.stepSize;
-    }
-
-    // Reset the fan speed back to the default speed when turned off
-    if (!state.switchState && config.alwaysResetToDefaults) {
-      this.setDefaults();
-      serviceManager.setCharacteristic(Characteristic.RotationSpeed, state.fanSpeed);
-    }
-
-    this.reset();
-
-    // Turning the fan on in the Home app sends a speed too, so "on" and the speed would be two
-    // codes for one tap. Send only the speed if that is enough to start the fan (onWithSpeed).
-    if (state.switchState && this.speedTurnsOn(hexData)) {
-      // The speed may come right after "on" in the same request
-      if (!this.speedSettleTimer) {await new Promise((resolve) => {setImmediate(resolve);});}
-      if (!state.switchState) {return;} // turned off again meanwhile
-
-      if (this.speedSettleTimer) {
-        this.lastFanSpeed = undefined; // the waiting speed must go out, it now also turns the fan on
-        this.turnsOnWithSpeed = { previousValue };
-        return;
-      }
-      this.turnedOnAt = Date.now();
-    }
-
-    if (hexData && !(await this.performSend(hexData))) {
-      this.turnedOnAt = undefined; // not on: a speed with the same code must still go out
-      return false;
-    }
-
-    return true;
+    await this.keepInSync();
   }
 
-  // See switch.js
-  afterRevert(propertyName) {
-    if (propertyName === 'switchState') {this.checkAutoOnOff();}
+  async setFanSpeed(hexData, previousValue, { before = previousValue } = {}) {
+    const { config } = this;
+
+    if (before > 0) {this.lastRealSpeed = before;}
+
+    this.stopSettling(false);
+    if (!config.speedSettle) {return this.speedSettled();}
+
+    this.speedSettleTimer = setTimeout(() => {
+      this.stopSettling();
+      this.speedSettled().catch((err) => this.log(`${this.name} setFanSpeed error: ${err.message}`));
+    }, config.speedSettle * 1000);
+  }
+
+  /** The slider is still: this is the speed that is wanted. */
+  async speedSettled() {
+    const { data, state } = this;
+
+    // At 0 is "off", for which HomeKit may or may not send "off" too
+    if (state.fanSpeed === 0 && !hasCode(data && data.fanSpeed0)) {
+      if (state.switchState) {
+        state.switchState = 0;
+        this.want.power = true;
+        this.reset();
+        setImmediate(() => this.serviceManager.updateCharacteristic(this.powerCharacteristic(), state.switchState));
+      }
+      this.keepSpeed();
+    } else {
+      this.want.speed = true;
+    }
+
+    await this.keepInSync();
+  }
+
+  /** Stop waiting for the slider. `done`: let an "on" that waited for the speed go on. */
+  stopSettling(done = true) {
+    clearTimeout(this.speedSettleTimer);
+    this.speedSettleTimer = null;
+    if (done && this.whenSettled) {
+      this.whenSettled();
+      this.whenSettled = undefined;
+    }
+  }
+
+  /** Swing, direction, child lock ...: after an "on" of the same scene, as a fan that is off ignores them. */
+  async sendSetting(data) {
+    await nextTick();
+    if (this.syncing) {await this.syncing;}
+
+    return this.sendRequired(data);
+  }
+
+  // What goes out (see keepInSync)
+
+  nextStep() {
+    const { data, state, want } = this;
+    const on = Boolean(state.switchState);
+
+    if (this.needsPower(on)) {
+      // Turning the fan on in the Home app sends a speed too, so "on" and the speed would be two
+      // codes for one tap. Send only the speed if that is enough to start the fan (onWithSpeed).
+      if (on && this.speedTurnsOn(data && data.on)) {
+        if (this.speedSettleTimer) {return () => new Promise((resolve) => {this.whenSettled = resolve;});}
+        if (want.speed) {return () => this.sendSpeed();}
+      }
+      return () => this.sendPower(on);
+    }
+
+    // While the fan is off a speed code could turn it on: it goes out with "on"
+    return on && want.speed ? () => this.sendSpeed() : undefined;
+  }
+
+  /** The code for on or off (the humidifier has an exception). */
+  powerCode(on) {
+    const { data } = this;
+    return data && (on ? data.on : data.off);
+  }
+
+  async sendPower(on) {
+    const { actual, config, state, want } = this;
+    const hexData = this.powerCode(on);
+    const wanted = state.switchState;
+
+    want.power = false;
+    if (hexData && !(await this.performSend(hexData))) {
+      this.goBack('switchState', wanted, Number(actual.on));
+      return;
+    }
+
+    actual.on = on;
+    actual.speed = undefined;
+    if (on) {
+      // The speed it starts with, if that is known
+      if (config.defaultSpeedStep && config.stepSize) {actual.speed = config.defaultSpeedStep * config.stepSize;}
+      const speedKey = Object.keys(this.data || {}).find((key) => SPEED_KEY.test(key) && sameCode(this.data[key], hexData));
+      if (speedKey) {actual.speed = Number(speedKey.match(SPEED_KEY)[1]);}
+    } else if (config.alwaysResetToDefaults && !state.switchState) {
+      this.showSpeed(this.defaultSpeed());
+      want.speed = false;
+    }
   }
 
   /**
@@ -219,79 +198,21 @@ class FanAccessory extends BroadlinkRMAccessory {
     const { config, data } = this;
     if (!hexData || config.speedCycle || config.onWithSpeed === 'both') {return false;}
 
-    const speedCodes = Object.keys(data || {}).filter((key) => /^fanSpeed\d+$/.test(key)).map((key) => data[key]);
+    const speedCodes = Object.keys(data || {}).filter((key) => SPEED_KEY.test(key)).map((key) => data[key]);
 
-    return config.onWithSpeed === 'speed' ? speedCodes.length > 0 : speedCodes.includes(hexData);
+    return config.onWithSpeed === 'speed' ? speedCodes.length > 0 : speedCodes.some((code) => sameCode(code, hexData));
   }
 
-  /** Was this very code just sent to turn the fan on, with this speed as part of the same tap? */
-  justSentAsOn(hexData) {
-    const { config, data, turnedOnAt } = this;
-    this.turnedOnAt = undefined;
+  /** Send the closest speed there is. It turns the fan on if that is what is wanted. */
+  async sendSpeed() {
+    const { actual, config, data, log, state, name, logLevel, want } = this;
+    const speed = state.fanSpeed;
+    const turnsOn = want.power || !actual.on;
 
-    return turnedOnAt !== undefined && hexData === data.on && Date.now() - turnedOnAt < (config.speedSettle + 1) * 1000;
-  }
-
-  cancelPendingSpeed() {
-    this.turnsOnWithSpeed = undefined;
-    if (this.speedSettleTimer) {
-      clearTimeout(this.speedSettleTimer);
-      this.speedSettleTimer = null;
-    }
-  }
-
-  async setFanSpeed(hexData, previousValue) {
-    const { config, state } = this;
-
-    // While the slider moves: the speed before it started moving, and whether the fan was off
-    const speedBefore = this.speedSettleTimer ? this.speedBefore : previousValue;
-    const turnsOn = this.turnsOnWithSpeed;
-
-    this.cancelPendingSpeed();
-
-    if (!config.speedSettle) {
-      await this.sendFanSpeed();
-      return;
-    }
-
-    this.speedBefore = speedBefore;
-    this.turnsOnWithSpeed = turnsOn;
-    this.speedSettleTimer = setTimeout(() => {
-      this.speedSettleTimer = null;
-      this.sendSettledSpeed(state.fanSpeed, speedBefore)
-        .catch((err) => this.log(`${this.name} setFanSpeed error: ${err.message}`));
-    }, config.speedSettle * 1000);
-  }
-
-  /** HomeKit got its answer when the slider moved, so a failure is shown from here. */
-  async sendSettledSpeed(fanSpeed, speedBefore) {
-    const { state } = this;
-    const turnsOn = this.turnsOnWithSpeed;
-    this.turnsOnWithSpeed = undefined;
-
-    if ((await this.sendFanSpeed()) !== false) {return;}
-
-    const notConfirmed = { sent: 1, failed: 1 };
-    this.afterSend({ propertyName: 'fanSpeed' }, fanSpeed, speedBefore, notConfirmed);
-    // This speed was also what had to start the fan
-    if (turnsOn && state.switchState) {this.afterSend({ propertyName: 'switchState' }, state.switchState, turnsOn.previousValue, notConfirmed);}
-  }
-
-  /** Resolves false if the BroadLink didn't confirm the speed code. */
-  async sendFanSpeed() {
-    let hexData;
-    const { config, data, log, state, name, logLevel } = this;
-
-    this.reset();
+    want.speed = false;
 
     // Create an array of speeds specified in the data config
-    const foundSpeeds = Object.keys(data || {}).reduce((accu, key) => {
-      const match = key.match(/fanSpeed(\d+)/);
-      if (match && match[1]) {
-        accu.push(match[1]);
-      }
-      return accu;
-    }, []);
+    const foundSpeeds = Object.keys(data || {}).filter((key) => SPEED_KEY.test(key)).map((key) => Number(key.match(SPEED_KEY)[1]));
 
     if (config.speedCycle && config.speedSteps) {
       for (let i = 1; i <= config.speedSteps; i++) {
@@ -300,59 +221,65 @@ class FanAccessory extends BroadlinkRMAccessory {
     }
 
     if (foundSpeeds.length === 0) {
-
-      return log(`${name} setFanSpeed: No fan speed hex codes provided.`)
-    }
-
-    // Find speed closest to the one requested
-    const closest = foundSpeeds.reduce((prev, curr) => Math.abs(curr - state.fanSpeed) < Math.abs(prev - state.fanSpeed) ? curr : prev);
-    if (logLevel <= 2) {log(`${name} setFanSpeed: (closest: ${closest})`);}
-
-    if (this.lastFanSpeed === closest) {
+      log(`${name} setFanSpeed: No fan speed hex codes provided.`);
       return;
     }
 
-    // Get the closest speed's hex data
-    hexData = data[`fanSpeed${closest}`];
+    // Find speed closest to the one requested
+    const closestTo = (value) => foundSpeeds.reduce((prev, curr) => Math.abs(curr - value) < Math.abs(prev - value) ? curr : prev);
+    const closest = closestTo(speed);
+    if (logLevel <= 2) {log(`${name} setFanSpeed: (closest: ${closest})`);}
+
+    if (!turnsOn && actual.speed === closest) {
+      actual.lastSpeed = speed;
+      return;
+    }
+
+    let hexData = data[`fanSpeed${closest}`];
 
     if (config.speedCycle) {
-      let fanSpeedHexData = data.fanSpeed;
-      let fanSpeed = this.lastFanSpeed;
+      // One button that steps through the speeds: count from the last one sent. If that isn't
+      // known (just turned on, or Homebridge restarted), from the one Home was showing.
+      let fanSpeed = actual.speed ?? closestTo(actual.lastSpeed || 0);
       hexData = [];
-
-      if (typeof fanSpeedHexData === 'string') {
-        fanSpeedHexData = {
-          data: fanSpeedHexData
-        }
-      }
 
       if (fanSpeed > closest) {
         while (fanSpeed < config.speedSteps * config.stepSize) {
-          hexData.push(fanSpeedHexData);
+          hexData.push(...codesOf(data.fanSpeed));
           fanSpeed += config.stepSize;
         }
 
         fanSpeed = 0;
       }
 
-      if (fanSpeed < closest) {
-        while (fanSpeed < closest) {
-          hexData.push(fanSpeedHexData);
-          fanSpeed += config.stepSize;
-        }
+      while (fanSpeed < closest) {
+        hexData.push(...codesOf(data.fanSpeed));
+        fanSpeed += config.stepSize;
       }
     }
 
-    const previousSpeed = this.lastFanSpeed;
-    this.lastFanSpeed = closest;
+    const wanted = state.switchState;
+    if (turnsOn) {want.power = false;}
 
-    if (!this.justSentAsOn(hexData) && !(await this.performSend(hexData))) {
-      // The fan didn't change: the same speed must go out again on the next try
-      if (this.lastFanSpeed === closest) {this.lastFanSpeed = previousSpeed;}
-      return false;
+    if (!(await this.performSend(hexData))) {
+      this.goBack('fanSpeed', speed, actual.lastSpeed);
+      // This speed was also what had to start the fan
+      if (turnsOn) {this.goBack('switchState', wanted, Number(actual.on));}
+      return;
     }
 
-    this.checkAutoOnOff();
+    actual.speed = closest;
+    actual.lastSpeed = speed;
+    if (turnsOn) {actual.on = true;}
+  }
+
+  /** HomeKit's slider gets the steps of the config. */
+  setSpeedSteps() {
+    this.serviceManager.getCharacteristic(Characteristic.RotationSpeed).setProps({
+      minStep: this.config.stepSize,
+      minValue: 0,
+      maxValue: 100
+    });
   }
 
   setupServiceManager() {
@@ -386,7 +313,7 @@ class FanAccessory extends BroadlinkRMAccessory {
         props: {
           onData: swingToggle,
           offData: swingToggle,
-          setValuePromise: this.performSend.bind(this)
+          setValuePromise: this.sendSetting.bind(this)
         }
       });
     }
@@ -398,20 +325,11 @@ class FanAccessory extends BroadlinkRMAccessory {
       setMethod: this.setCharacteristicValue,
       bind: this,
       props: {
-        setValuePromise: this.setFanSpeed.bind(this),
-        minStep: config.stepSize,
-        minValue: 0,
-        maxValue: 100
+        setValuePromise: this.setFanSpeed.bind(this)
       }
     });
+    this.setSpeedSteps();
 
-    // Add HAP properties for improved accessory representation in Homekit
-    this.serviceManager.getCharacteristic(Characteristic.RotationSpeed).setProps({
-      minStep: config.stepSize,
-      minValue: 0,
-      maxValue: 100
-    });
-    
     if (config.showRotationDirection) {
       this.serviceManager.addToggleCharacteristic({
         name: 'rotationDirection',
@@ -422,7 +340,7 @@ class FanAccessory extends BroadlinkRMAccessory {
         props: {
           onData: counterClockwise,
           offData: clockwise,
-          setValuePromise: this.performSend.bind(this)
+          setValuePromise: this.sendSetting.bind(this)
         }
       });
     }

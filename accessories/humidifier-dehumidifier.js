@@ -10,6 +10,7 @@ const { getDevice } = require('../helpers/getDevice');
 const BroadlinkRMAccessory = require('./accessory');
 
 const FanAccessory = require('./fan');
+const { hasCode, sameCode } = require('../helpers/codes');
 const { guard, settle } = require('../helpers/guard');
 const { parseReadingFile } = require('../helpers/readings');
 
@@ -42,23 +43,43 @@ class HumidifierDehumidifierAccessory extends FanAccessory {
     config.humidityAdjustment = config.humidityAdjustment || 0;
     config.noHumidity = config.noHumidity || false;
     config.threshold = config.threshold || 5;
-    data.fanOnly = data.fanOnly ? data.fanOnly : data.off;
+
+    // The mode Home shows for a new one, or if the saved one is not offered any more
+    const { HUMIDIFIER, DEHUMIDIFIER, HUMIDIFIER_OR_DEHUMIDIFIER } = Characteristic.TargetHumidifierDehumidifierState;
+    if (config.humidifierOnly) {
+      state.targetState = HUMIDIFIER;
+    } else if (config.deHumidifierOnly) {
+      state.targetState = DEHUMIDIFIER;
+    } else if (config.noHumidity && !state.targetState) { // no "auto" without readings
+      state.targetState = hasCode(data.targetStateHumidifier) || !hasCode(data.targetStateDehumidifier) ? HUMIDIFIER : DEHUMIDIFIER;
+    } else if (state.targetState === undefined) {
+      state.targetState = HUMIDIFIER_OR_DEHUMIDIFIER;
+    }
 
     state.firstHumidityUpdate = true;
   }
 
-  reset () {
-    super.reset();
+  // The mode code follows by itself (updateDeviceState)
+  settingsToResend () {
+    return ['lockPhysicalControls', ...super.settingsToResend()];
   }
-  
-  async setSwitchState (hexData, previousValue){
+
+  // Paused with the off button (see setCurrentState): it is off already
+  powerCode (on) {
+    const { data, state } = this;
+    return !on && state.pausedByOff && sameCode(data.on, data.off) ? undefined : super.powerCode(on);
+  }
+
+  async setSwitchState (hexData, previousValue, more) {
+    const { state } = this;
     this.previouslyOff = previousValue ? false : true;
 
     // Power first: a device that is off ignores the code for its mode
-    if ((await super.setSwitchState (hexData, previousValue)) === false) {return;}
+    await super.setSwitchState(hexData, previousValue, more);
+    if (this.actual.on !== Boolean(state.switchState)) {return;}
+    state.pausedByOff = false;
 
     await this.updateDeviceState ();
-    super.checkAutoOnOff();
   }
   
   async setCurrentState (hexData, previousValue) {
@@ -77,9 +98,18 @@ class HumidifierDehumidifierAccessory extends FanAccessory {
         hexData = data.targetStateHumidifier;
         break;
       case Characteristic.CurrentHumidifierDehumidifierState.IDLE:
-        hexData = data.fanOnly;
+        hexData = hasCode(data.fanOnly) ? data.fanOnly : data.off;
         break;
     }
+
+    // Without a "fanOnly" code it was turned off for the pause, so it has to go on again first
+    if (state.pausedByOff && hasCode(data.on)) {
+      if (!(await this.performSend(data.on))) {
+        state.currentState = previousValue;
+        return;
+      }
+    }
+    const pausedByOff = state.currentState === Characteristic.CurrentHumidifierDehumidifierState.IDLE && !hasCode(data.fanOnly);
     
     if (logLevel <=2) {log(`${name} setCurrentState: currently ${previousValue}, changing to ${state.currentState}`);}
 	  
@@ -91,12 +121,14 @@ class HumidifierDehumidifierAccessory extends FanAccessory {
       return;
     }
     serviceManager.updateCharacteristic(Characteristic.CurrentHumidifierDehumidifierState,state.currentState);
+    state.pausedByOff = pausedByOff;
     this.previouslyOff = false;
   }
   
   async setHumidifierThreshold (hexData, previousValue) {
     const { config, name, log, state, logLevel } = this;
     if (state.HumidifierThreshold === previousValue && config.preventResendHex && !this.previouslyOff) {return;}
+    if (!state.switchState) {return;} // off: only saved
     const desiredState = this.getDesiredState ();
     const previousState = state.currentState;
     
@@ -110,6 +142,7 @@ class HumidifierDehumidifierAccessory extends FanAccessory {
   async setDehumidifierThreshold (hexData, previousValue) {
     const { config, name, log, state, logLevel } = this;
     if (state.DehumidifierThreshold === previousValue && config.preventResendHex && !this.previouslyOff) {return;}
+    if (!state.switchState) {return;} // off: only saved
     const desiredState = this.getDesiredState ();
     const previousState = state.currentState;
     
@@ -165,14 +198,6 @@ class HumidifierDehumidifierAccessory extends FanAccessory {
       return;
     }
     
-    //Update "switchState to match device state
-    if (state.targetState === Characteristic.TargetHumidifierDehumidifierState.OFF){
-      state.currentState = Characteristic.CurrentHumidifierDehumidifierState.INACTIVE;
-      state.switchState = false;
-      this.previouslyOff = true;
-      return;
-    }
-    
     // Use hardcoded values if not using Humidity values 
     if(config.noHumidity && state.targetState === Characteristic.TargetHumidifierDehumidifierState.HUMIDIFIER){
       state.currentHumidity = 0
@@ -197,20 +222,22 @@ class HumidifierDehumidifierAccessory extends FanAccessory {
   // Device Temperature Methods
   async monitorHumidity () {
     const { logLevel, config, host, log, name, state } = this;
-    const device = getDevice({ host, log });
-	  
-    // Try again in a second if we don't have a device yet
-    if (!device) {
-      await delayForDuration(1);
-      this.monitorHumidity();
-      return;
+    if (this.needsBroadlink()) {
+      const device = getDevice({ host, log });
+
+      // Try again in a second if we don't have a device yet
+      if (!device) {
+        await delayForDuration(1);
+        this.monitorHumidity();
+        return;
+      }
+
+      if (logLevel <=1) {log(`\x1b[34m[DEBUG]\x1b[0m ${name} monitorHumidity`);}
+
+      //Broadlink module emits 'temperature for both sensors.
+      device.on('temperature', this.onHumidity.bind(this));
+      device.checkHumidity();
     }
-
-    if (logLevel <=1) {log(`\x1b[34m[DEBUG]\x1b[0m ${name} monitorHumidity`);}
-
-    //Broadlink module emits 'temperature for both sensors.
-    device.on('temperature', this.onHumidity.bind(this));
-    device.checkHumidity();
 
     this.updateHumidityUI();
     if (!config.isUnitTest && !config.noHumidity) {setInterval(guard(this.log, `${this.name} humidity update`, ()=>{this.getCurrentHumidity(this.updateHumidityUI.bind(this))}), config.humidityUpdateFrequency * 1000)}
@@ -421,6 +448,10 @@ class HumidifierDehumidifierAccessory extends FanAccessory {
       }
       this.mqttValues[identifier] = value;
     }
+
+    // Show it and act on it now, as if HomeKit had just asked
+    this.humidityCallbackQueue[randomUUID()] = () => {};
+    this.onHumidity(null, this.mqttValues.humidity ?? this.mqttValues.unknown);
     this.updateHumidityUI();
   }
 
@@ -454,10 +485,9 @@ class HumidifierDehumidifierAccessory extends FanAccessory {
     const { config, data, name, serviceManagerType } = this;
     const { on, off, targetStateHumidifier, targetStateDehumidifier, lockControls, unlockControls, swingToggle } = data || {};
 
-    // Defaults
+    this.setDefaults();
+
     if (config.showLockPhysicalControls !== false) {config.showLockPhysicalControls = true}
-    if (config.showSwingMode !== false && config.hideSwingMode !== true) {config.showSwingMode = true}
-    if (config.showRotationDirection !== false && config.hideRotationDirection !== true) {config.showRotationDirection = true}
 
     this.serviceManager = new ServiceManagerTypes[serviceManagerType](name, Service.HumidifierDehumidifier, this.log);
     
@@ -528,7 +558,7 @@ class HumidifierDehumidifierAccessory extends FanAccessory {
 	    this.serviceManager
 		    .getCharacteristic(Characteristic.TargetHumidifierDehumidifierState)
 			    .setProps({
-				    validValues: [0, 1, 2]
+				    validValues: [1, 2]
         });
     }
     
@@ -582,7 +612,7 @@ class HumidifierDehumidifierAccessory extends FanAccessory {
         props: {
           onData: lockControls,
           offData: unlockControls,
-          setValuePromise: this.performSend.bind(this)
+          setValuePromise: this.sendSetting.bind(this)
         }
       });
     }
@@ -597,7 +627,7 @@ class HumidifierDehumidifierAccessory extends FanAccessory {
         props: {
           onData: swingToggle,
           offData: swingToggle,
-          setValuePromise: this.performSend.bind(this)
+          setValuePromise: this.sendSetting.bind(this)
         }
       });
     }
@@ -609,12 +639,10 @@ class HumidifierDehumidifierAccessory extends FanAccessory {
       setMethod: this.setCharacteristicValue,
       bind: this,
       props: {
-        setValuePromise: this.setFanSpeed.bind(this),
-		    minStep: config.stepSize,
-		    minValue: 0,
-		    maxVlue: 100
+        setValuePromise: this.setFanSpeed.bind(this)
       }
     });
+    this.setSpeedSteps();
   }
 }
 

@@ -44,6 +44,7 @@ describe('lightAccessory', () => {
     
     const lightAccessory = new Light(null, config, 'FakeServiceManager')
     lightAccessory.serviceManager.setCharacteristic(Characteristic.On, true)
+    await delayForDuration(0.02)
     expect(lightAccessory.state.switchState).to.equal(true);
 
     // Check hex code was sent
@@ -80,12 +81,14 @@ describe('lightAccessory', () => {
 
     // Turn On Light
     lightAccessory.serviceManager.setCharacteristic(Characteristic.On, true)
+    await delayForDuration(0.02)
     expect(lightAccessory.state.switchState).to.equal(true);
     await delayForDuration(0.3)
     expect(lightAccessory.state.switchState).to.equal(true);
     
     // Turn Off Light
     lightAccessory.serviceManager.setCharacteristic(Characteristic.On, false)
+    await delayForDuration(0.02)
     expect(lightAccessory.state.switchState).to.equal(false);
 
     // Check hex code was sent
@@ -112,6 +115,7 @@ describe('lightAccessory', () => {
     const lightAccessory = new Light(null, config, 'FakeServiceManager')
 
     lightAccessory.serviceManager.setCharacteristic(Characteristic.Brightness, 20)
+    await delayForDuration(0.02)
     expect(lightAccessory.state.brightness).to.equal(20);
 
     // Check hex code was sent
@@ -131,6 +135,7 @@ describe('lightAccessory', () => {
     
     // Turn Off Light
     lightAccessory.serviceManager.setCharacteristic(Characteristic.On, false)
+    await delayForDuration(0.02)
     expect(lightAccessory.state.switchState).to.equal(false);
 
     // Check hex code was sent
@@ -143,6 +148,7 @@ describe('lightAccessory', () => {
 
     // Turn On Light
     lightAccessory.serviceManager.setCharacteristic(Characteristic.On, true)
+    await delayForDuration(0.02)
     expect(lightAccessory.state.switchState).to.equal(true);
 
     // Wait for onDelay
@@ -170,6 +176,7 @@ describe('lightAccessory', () => {
     const lightAccessory = new Light(null, config, 'FakeServiceManager')
 
     lightAccessory.serviceManager.setCharacteristic(Characteristic.Brightness, 20)
+    await delayForDuration(0.02)
     expect(lightAccessory.state.brightness).to.equal(20);
 
     // Check hex code was sent
@@ -189,6 +196,7 @@ describe('lightAccessory', () => {
     
     // Turn Off Light
     lightAccessory.serviceManager.setCharacteristic(Characteristic.On, false)
+    await delayForDuration(0.02)
     expect(lightAccessory.state.switchState).to.equal(false);
 
     // Check hex code was sent
@@ -201,6 +209,7 @@ describe('lightAccessory', () => {
 
     // Turn On Light
     lightAccessory.serviceManager.setCharacteristic(Characteristic.On, true)
+    await delayForDuration(0.02)
     expect(lightAccessory.state.switchState).to.equal(true);
 
     // Wait for onDelay
@@ -233,6 +242,7 @@ describe('lightAccessory', () => {
 
     // Turn On Light
     lightAccessory.serviceManager.setCharacteristic(Characteristic.On, true)
+    await delayForDuration(0.02)
     expect(lightAccessory.state.switchState).to.equal(true);
 
     // Wait for onDelay
@@ -263,6 +273,7 @@ describe('lightAccessory', () => {
 
     // Turn On Light
     lightAccessory.serviceManager.setCharacteristic(Characteristic.On, true)
+    await delayForDuration(0.02)
     expect(lightAccessory.state.switchState).to.equal(true);
 
     // Wait for onDelay
@@ -270,6 +281,7 @@ describe('lightAccessory', () => {
 
     // Turn Off Light
     lightAccessory.serviceManager.setCharacteristic(Characteristic.On, false)
+    await delayForDuration(0.02)
     expect(lightAccessory.state.switchState).to.equal(false);
 
     // Wait for onDelay
@@ -298,6 +310,7 @@ describe('lightAccessory', () => {
 
     const lightAccessory = new Light(null, config, 'FakeServiceManager')
     lightAccessory.serviceManager.setCharacteristic(Characteristic.Brightness, 20)
+    await delayForDuration(0.02)
     
     expect(lightAccessory.state.brightness).to.equal(20);
 
@@ -328,6 +341,7 @@ describe('lightAccessory', () => {
 
     const lightAccessory = new Light(null, config, 'FakeServiceManager')
     lightAccessory.serviceManager.setCharacteristic(Characteristic.Brightness, 32)
+    await delayForDuration(0.02)
     
     expect(lightAccessory.state.brightness).to.equal(32);
 
@@ -360,6 +374,7 @@ describe('lightAccessory', () => {
 
     const lightAccessory = new Light(null, config, 'FakeServiceManager')
     lightAccessory.serviceManager.setCharacteristic(Characteristic.Brightness, 36)
+    await delayForDuration(0.02)
     
     expect(lightAccessory.state.brightness).to.equal(36);
 
@@ -394,6 +409,7 @@ describe('lightAccessory', () => {
 
     const lightAccessory = new Light(null, config, 'FakeServiceManager')
     lightAccessory.serviceManager.setCharacteristic(Characteristic.Hue, 20)
+    await delayForDuration(0.02)
     
     expect(lightAccessory.state.hue).to.equal(20);
 
@@ -424,6 +440,7 @@ describe('lightAccessory', () => {
 
     const lightAccessory = new Light(null, config, 'FakeServiceManager')
     lightAccessory.serviceManager.setCharacteristic(Characteristic.Hue, 32)
+    await delayForDuration(0.02)
     
     expect(lightAccessory.state.hue).to.equal(32);
 
@@ -454,6 +471,7 @@ describe('lightAccessory', () => {
 
     const lightAccessory = new Light(null, config, 'FakeServiceManager')
     lightAccessory.serviceManager.setCharacteristic(Characteristic.Hue, 36)
+    await delayForDuration(0.02)
     
     expect(lightAccessory.state.hue).to.equal(36);
 
@@ -486,6 +504,7 @@ describe('lightAccessory', () => {
 
     const lightAccessory = new Light(null, config, 'FakeServiceManager')
     lightAccessory.serviceManager.setCharacteristic(Characteristic.Brightness, 20)
+    await delayForDuration(0.02)
     
     expect(lightAccessory.state.brightness).to.equal(20);
 
@@ -537,6 +556,7 @@ describe('lightAccessory', () => {
     // Turn On Light
     lightAccessory = new Light(null, config, 'FakeServiceManager')
     lightAccessory.serviceManager.setCharacteristic(Characteristic.On, true)
+    await delayForDuration(0.02)
     expect(lightAccessory.state.switchState).to.equal(true);
 
     // Should still be on when loading within a new instance
@@ -545,6 +565,7 @@ describe('lightAccessory', () => {
     
     // Turn Off Light
     lightAccessory.serviceManager.setCharacteristic(Characteristic.On, false)
+    await delayForDuration(0.02)
     expect(lightAccessory.state.switchState).to.equal(false);
 
     // Should still be off when loading within a new instance
@@ -566,6 +587,7 @@ describe('lightAccessory', () => {
     // Turn On Light
     lightAccessory = new Light(null, config, 'FakeServiceManager')
     lightAccessory.serviceManager.setCharacteristic(Characteristic.On, true)
+    await delayForDuration(0.02)
     expect(lightAccessory.state.switchState).to.equal(true);
 
     // Should be off again with a new instance
@@ -592,6 +614,7 @@ describe('lightAccessory', () => {
     // Turn On Light
     lightAccessory = new Light(null, config, 'FakeServiceManager')
     lightAccessory.serviceManager.setCharacteristic(Characteristic.On, true)
+    await delayForDuration(0.02)
     expect(lightAccessory.state.switchState).to.equal(true);
 
     // Wait for resendDataAfterReloadDelay and onDelay
@@ -642,6 +665,7 @@ describe('lightAccessory', () => {
     // Turn On Light
     lightAccessory = new Light(null, config, 'FakeServiceManager')
     lightAccessory.serviceManager.setCharacteristic(Characteristic.On, true)
+    await delayForDuration(0.02)
     expect(lightAccessory.state.switchState).to.equal(true);
 
     // Wait for resendDataAfterReloadDelay
