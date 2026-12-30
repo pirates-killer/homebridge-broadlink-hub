@@ -318,6 +318,35 @@ describe('what if one tap comes right after another', () => {
     expect([state.active, state.currentHeaterCoolerState]).to.eql([0, 0]);
   });
 
+  it('"on" twice, and the first one fails: the second decides', async () => {
+    for (const second of [true, false]) {
+      const { tap, device, state, shows } = make(Switch, { data: power, allowResend: true });
+      const answers = [false, second];
+      device.sendData = async () => {
+        const answer = answers.shift();
+        await wait(answers.length ? .03 : .06);
+        return answer;
+      };
+      await Promise.all([tap(Characteristic.On, true), tap(Characteristic.On, true)]);
+      await wait(.12);
+      expect([Boolean(state.switchState), shows(Characteristic.On)]).to.eql([second, second]);
+    }
+  });
+
+  it('a heater-cooler turned on twice still gets its pause, and shows off if "on" fails', async () => {
+    for (const fails of [false, true]) {
+      const { tap, sent, device, state } = make(Heater, heater);
+      device.failSends = fails;
+      await tap(Characteristic.Active, 1);
+      await tap(Characteristic.Active, 1);
+      await wait(.1);
+      expect(sent()).to.eql(['CON']);
+      await wait(1.1);
+      expect(sent()).to.eql(fails ? ['CON'] : ['CON', 'C24-100']);
+      expect(state.active).to.equal(fails ? 0 : 1);
+    }
+  }).timeout(5000);
+
   it('a stateless switch tapped twice sends twice', async () => {
     const { tap, sent, device } = make(Switch, { data: 'CODE', stateless: true });
     const send = device.sendData.bind(device);

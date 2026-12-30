@@ -158,7 +158,7 @@ class HomebridgeAccessory {
       if (config.delay) {
         if (this.logLevel <= 3) {log(`${name} set${capitalizedPropertyName}: ${value} (delaying by ${config.delay}s)`);}
 
-        await delayForDuration(config.delay);
+        await this.sharedDelay(config.delay);
       }
 
       if (this.logLevel <= 2) {log(`${name} set${capitalizedPropertyName}: ${value}`);}
@@ -190,7 +190,17 @@ class HomebridgeAccessory {
       })
         .then((sends) => {
           const failed = Boolean(sends.failed || sends.missing);
-          this.afterSend(props, value, action.finish(value, sends.sent > 0 && !failed && sends.result !== false), sends);
+          const goBackTo = action.finish(value, sends.sent > 0 && !failed && sends.result !== false);
+
+          if (failed && action.hasNewer()) {
+            // The same was asked again and is still being sent: that one decides what is shown
+            action.leave();
+            this.afterSend({ ...props, noRevert: true }, value, goBackTo, sends);
+          } else if (!failed && action.wasLeft()) {
+            this.afterSend(props, value, goBackTo, { sent: 1, failed: 1 }); // it had nothing to send itself
+          } else {
+            this.afterSend(props, value, goBackTo, sends);
+          }
           return failed;
         })
         .catch((err) => {
@@ -210,6 +220,16 @@ class HomebridgeAccessory {
       if (this.logLevel <= 4) {log('setCharacteristicValue error:', err.message)}
       answer(err);
     }
+  }
+
+  /** The writes of one request (a scene) wait together, so they also go on together. */
+  sharedDelay(seconds) {
+    if (!this.delaying) {
+      this.delaying = delayForDuration(seconds);
+      setImmediate(() => {this.delaying = undefined;});
+    }
+
+    return this.delaying;
   }
 
   /**
@@ -236,19 +256,31 @@ class HomebridgeAccessory {
    */
   trackAction(propertyName, previousValue) {
     this.pendingActions = this.pendingActions || {};
-    const pending = this.pendingActions[propertyName] = this.pendingActions[propertyName] || { count: 0 };
-    if (!pending.count) {pending.confirmed = previousValue;}
-    pending.count += 1;
+    const pending = this.pendingActions[propertyName] = this.pendingActions[propertyName] || { running: new Set(), last: 0 };
+    if (!pending.running.size) {
+      pending.confirmed = previousValue;
+      pending.left = false;
+    }
+    const id = pending.last += 1;
+    pending.running.add(id);
+    const hasNewer = () => [...pending.running].some((other) => other > id);
 
-    let finished = false;
     return {
       finish: (value, confirmed) => {
-        if (finished) {return pending.confirmed;}
-        finished = true;
-        pending.count -= 1;
+        if (!pending.running.delete(id)) {return pending.confirmed;}
         const goBackTo = pending.confirmed;
-        if (confirmed) {pending.confirmed = value;}
+        if (confirmed) {
+          pending.confirmed = value;
+          pending.left = false;
+        }
         return goBackTo;
+      },
+      hasNewer,
+      leave: () => {pending.left = true;},
+      wasLeft: () => {
+        if (!pending.left || hasNewer()) {return false;}
+        pending.left = false;
+        return true;
       }
     };
   }

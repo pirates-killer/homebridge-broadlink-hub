@@ -9,6 +9,13 @@ const path = require('path');
 const FIXTURE = path.join(__dirname, 'fixtures', 'node-persist');
 
 describe('persistentState (node-persist 2.x compatible)', () => {
+  // Tests reload the module; give the next test file in this process the shared one back
+  const shared = require.resolve('../base/helpers/persistentState');
+  const original = require.cache[shared];
+  after(() => {
+    if (original) {require.cache[shared] = original;} else {delete require.cache[shared];}
+  });
+
   let state;
   let dir;
   beforeEach(() => {

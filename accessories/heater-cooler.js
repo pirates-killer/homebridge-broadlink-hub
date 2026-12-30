@@ -458,6 +458,9 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
     // Off again with one button for on and off would turn it on
     if (!requestedValue && !previousValue && this.hasOneButton() && this.resendSetting === undefined) { return }
 
+    // On again while it is just going on
+    if (requestedValue && this.turningOn) { return }
+
     hexData = this.decodeHexFromConfig(CharacteristicName.ACTIVE)
 
     const isLatest = this.startAction('power')
