@@ -3,14 +3,35 @@ const BroadlinkRMAccessory = require('./accessory');
 const ServiceManagerTypes = require('../helpers/serviceManagerTypes');
 const catchDelayCancelError = require('../helpers/catchDelayCancelError');
 const { settle } = require('../helpers/guard');
-const { hasCode } = require('../helpers/codes');
+const { hasCode, sameCode } = require('../helpers/codes');
 const { noteMissing } = require('../helpers/sendTracking');
 
 class GarageDoorOpenerAccessory extends BroadlinkRMAccessory {
 
+  constructor (log, config = {}, serviceManagerType) {
+    super(log, config, serviceManagerType);
+
+    // After a restart: an open door still has to close by itself. Not with one button for both,
+    // as that would open it if somebody closed it meanwhile.
+    const { open, close } = this.data || {};
+    if (this.state.doorCurrentState === Characteristic.CurrentDoorState.OPEN && !sameCode(open, close)) {this.waitToClose();}
+  }
+
   correctReloadedState (state) {
+    // Stopped while it was moving: the code was confirmed, so by now it is there
+    if (state.doorMovingTo !== undefined) {state.doorCurrentState = state.doorMovingTo;}
+    state.doorMovingTo = undefined;
     state.doorTargetState = state.doorCurrentState;
     state.lockTargetState = state.lockCurrentState;
+  }
+
+  // Nothing is opened or unlocked by itself after a restart
+  propertiesToResend () {
+    const { state } = this;
+    return [
+      ...(state.doorTargetState === Characteristic.TargetDoorState.CLOSED ? ['doorTargetState'] : []),
+      ...(state.lockTargetState === Characteristic.LockTargetState.SECURED ? ['lockTargetState'] : [])
+    ];
   }
 
   reset () {
@@ -43,11 +64,10 @@ class GarageDoorOpenerAccessory extends BroadlinkRMAccessory {
   }
 
   async setDoorTargetState (hexData, previousValue) {
-    const { log, name, state, serviceManager } = this;
+    const { state } = this;
     const target = state.doorTargetState;
 
-    // Only a door that closes by itself ("autoCloseDelay" without a close code) moves without a code
-    if (!hasCode(hexData) && !this.closesItself) {
+    if (!hasCode(hexData)) {
       this.noCode(target === Characteristic.TargetDoorState.OPEN ? 'open' : 'close');
       return;
     }
@@ -60,14 +80,22 @@ class GarageDoorOpenerAccessory extends BroadlinkRMAccessory {
     // Not confirmed: the door didn't react, so its current state stays as it is.
     if (!(await this.performSend(hexData))) {return;}
 
+    this.move(target, previousValue);
+  }
+
+  /** Show it opening or closing, then open or closed. */
+  move (target, previousValue) {
+    const { log, name, state, serviceManager } = this;
+
     this.stopMoving();
+    state.doorMovingTo = target;
 
     // If you open the garage door and then close it before it's fully open the accessory shall now
     // update to "Closing" instead of immediately showing as "Closed".
     
     // TODO: We could determine how much time has passed while opening and show closing for that amount of time. 
     if (previousValue !== target && state.doorCurrentState === target) {
-      serviceManager.setCharacteristic(Characteristic.CurrentDoorState, target === Characteristic.TargetDoorState.OPEN
+      this.show('doorCurrentState', target === Characteristic.TargetDoorState.OPEN
         ? Characteristic.CurrentDoorState.CLOSED : Characteristic.CurrentDoorState.OPEN);
     }
 
@@ -78,7 +106,7 @@ class GarageDoorOpenerAccessory extends BroadlinkRMAccessory {
 
   async open (hexData) {
     const { config, data, host, log, name, state, logLevel, serviceManager } = this;
-    const { autoCloseDelay, openCloseDuration } = config;
+    const { openCloseDuration } = config;
     let { openDuration } = config;
 
     // Defaults
@@ -89,18 +117,40 @@ class GarageDoorOpenerAccessory extends BroadlinkRMAccessory {
     await this.openingTimeoutPromise;
 
     log(`${name} setDoorCurrentState: opened`);
-    serviceManager.setCharacteristic(Characteristic.CurrentDoorState, Characteristic.CurrentDoorState.OPEN);
+    state.doorMovingTo = undefined;
+    this.show('doorCurrentState', Characteristic.CurrentDoorState.OPEN);
 
+    this.waitToClose();
+  }
+
+  // An automatic close that didn't get through is tried again. Not with one button for both: if
+  // only the reply was lost, that would open it.
+  afterRevert (propertyName) {
+    const { data, state } = this;
+    if (propertyName !== 'doorTargetState' || state.doorCurrentState !== Characteristic.CurrentDoorState.OPEN) {return;}
+    if (state.doorMovingTo !== undefined || this.autoCloseTimeoutPromise || sameCode(data.open, data.close)) {return;}
+    this.waitToClose();
+  }
+
+  waitToClose () {
+    const { config, data, log, name, serviceManager, state } = this;
+    const { autoCloseDelay } = config;
+    const { CLOSED, OPEN } = Characteristic.TargetDoorState;
     if (!autoCloseDelay) {return;}
 
     log(`${name} automatically closing in ${autoCloseDelay}s`);
-    this.autoCloseTimeoutPromise = delayForDuration(autoCloseDelay);
-    await this.autoCloseTimeoutPromise;
+    settle(log, `${name} automatic close`, this.automatic('autoCloseTimeoutPromise', autoCloseDelay, () => {
+      // Sends the close code; the tile only shows "closed" if that worked
+      if (hasCode(data && data.close)) {
+        serviceManager.setCharacteristic(Characteristic.TargetDoorState, CLOSED);
+        return;
+      }
 
-    // Sends the close code; the tile only shows "closed" if that worked
-    this.closesItself = true;
-    serviceManager.setCharacteristic(Characteristic.TargetDoorState, Characteristic.TargetDoorState.CLOSED);
-    this.closesItself = false;
+      // Without one it is a door that closes by itself
+      state.doorTargetState = CLOSED;
+      serviceManager.updateCharacteristic(Characteristic.TargetDoorState, CLOSED);
+      this.move(CLOSED, OPEN);
+    }));
   }
 
   async close () {
@@ -117,7 +167,8 @@ class GarageDoorOpenerAccessory extends BroadlinkRMAccessory {
     await this.closingTimeoutPromise
 
     log(`${name} setDoorCurrentState: closed`);
-    serviceManager.setCharacteristic(Characteristic.CurrentDoorState, Characteristic.CurrentDoorState.CLOSED);
+    state.doorMovingTo = undefined;
+    this.show('doorCurrentState', Characteristic.CurrentDoorState.CLOSED);
   }
 
   async setLockTargetState (hexData) {
@@ -134,10 +185,10 @@ class GarageDoorOpenerAccessory extends BroadlinkRMAccessory {
 
     if (!target) {
       log(`${name} setCurrentLockState: unlocked`)
-      serviceManager.setCharacteristic(Characteristic.LockCurrentState, Characteristic.LockCurrentState.UNSECURED);
+      this.show('lockCurrentState', Characteristic.LockCurrentState.UNSECURED);
     } else {
       log(`${name} setCurrentLockState: locked`)
-      serviceManager.setCharacteristic(Characteristic.LockCurrentState, Characteristic.LockCurrentState.SECURED);
+      this.show('lockCurrentState', Characteristic.LockCurrentState.SECURED);
     }
   }
   

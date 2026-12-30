@@ -1,6 +1,5 @@
 const ServiceManagerTypes = require('../helpers/serviceManagerTypes');
 
-const delayForDuration = require('../helpers/delayForDuration')
 const SwitchAccessory = require('./switch');
 
 class OutletAccessory extends SwitchAccessory {

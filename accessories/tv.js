@@ -1,179 +1,23 @@
 const ServiceManagerTypes = require('../helpers/serviceManagerTypes');
-const delayForDuration = require('../helpers/delayForDuration');
-const catchDelayCancelError = require('../helpers/catchDelayCancelError');
-const ping = require('../helpers/ping');
-const arp = require('../helpers/arp');
-const BroadlinkRMAccessory = require('./accessory');
+const PoweredAccessory = require('./powered');
 
-class TVAccessory extends BroadlinkRMAccessory {
-  constructor(log, config = {}, serviceManagerType) {
-    super(log, config, serviceManagerType);
-
-    if (!config.isUnitTest) {this.checkPing(ping);}
+class TVAccessory extends PoweredAccessory {
+  powerCharacteristic() {
+    return Characteristic.Active;
   }
 
   setDefaults() {
-    const { config } = this;
-    config.pingFrequency = config.pingFrequency || 1;
-    config.pingGrace = config.pingGrace || 10;
-
-    config.offDuration = config.offDuration || 60;
-    config.onDuration = config.onDuration || 60;
-    
-    config.subType = config.subType || 'tv';
-
-    if (
-      config.enableAutoOn === undefined &&
-      config.disableAutomaticOn === undefined
-    ) {
-      config.enableAutoOn = false;
-    } else if (config.disableAutomaticOn !== undefined) {
-      config.enableAutoOn = !config.disableAutomaticOn;
-    }
-
-    if (
-      config.enableAutoOff === undefined &&
-      config.disableAutomaticOff === undefined
-    ) {
-      config.enableAutoOff = false;
-    } else if (config.disableAutomaticOff !== undefined) {
-      config.enableAutoOff = !config.disableAutomaticOff;
-    }
-  }
-
-  reset() {
-    super.reset();
-
-    this.stateChangeInProgress = true;
-    
-    // Clear Timeouts
-    if (this.delayTimeoutPromise) {
-      this.delayTimeoutPromise.cancel();
-      this.delayTimeoutPromise = null;
-    }
-
-    if (this.autoOffTimeoutPromise) {
-      this.autoOffTimeoutPromise.cancel();
-      this.autoOffTimeoutPromise = null;
-    }
-
-    if (this.autoOnTimeoutPromise) {
-      this.autoOnTimeoutPromise.cancel();
-      this.autoOnTimeoutPromise = null;
-    }
-  
-    if (this.pingGraceTimeout) {
-      this.pingGraceTimeout.cancel();
-      this.pingGraceTimeout = null;
-    }
-    
-	  if (this.serviceManager.getCharacteristic(Characteristic.Active) === undefined) {
-      this.serviceManager.setCharacteristic(Characteristic.Active, false);
-    }
-  }
-  
-  checkAutoOnOff() {
-    this.reset();
-    this.checkPingGrace();
-    this.checkAutoOn();
-    this.checkAutoOff();
-  }
-
-  checkPing(ping) {
-    const { config } = this;
-    const { pingIPAddress, pingFrequency, pingUseArp } = config;
-
-    if (!pingIPAddress) {return;}
-
-    // Setup Ping/Arp-based State
-    if(!pingUseArp) {ping(pingIPAddress, pingFrequency, this.pingCallback.bind(this))}
-    else {arp(pingIPAddress, pingFrequency, this.pingCallback.bind(this))}
-  }
-
-  pingCallback(active) {
-    const { config, state, serviceManager } = this;
-    
-    if (this.stateChangeInProgress){ 
-      return; 
-    }
-
-    if (config.pingIPAddressStateOnly) {
-      state.switchState = active ? true : false;
-      serviceManager.updateCharacteristic(Characteristic.Active,state.switchState);
-
-      return;
-    }
-
-    const value = active ? true : false;
-    serviceManager.setCharacteristic(Characteristic.Active, value);
+    super.setDefaults();
+    this.config.subType = this.config.subType || 'tv';
   }
 
   async setSwitchState(hexData) {
-    const { data, host, log, name, logLevel } = this;
+    const isLatest = this.startAction('power');
 
-    this.stateChangeInProgress = true;
-    this.reset();
-
+    this.reset(); // a newer tap replaces what is still being sent
     if (hexData) {await this.performSend(hexData);}
 
-    this.checkAutoOnOff();
-  }
-  
-  // See switch.js
-  afterRevert(propertyName) {
-    if (propertyName === 'switchState') {this.checkAutoOnOff();}
-  }
-
-  async checkPingGrace () {
-    await catchDelayCancelError(async () => {
-      const { config, log, name, state, serviceManager } = this;
-
-      const { pingGrace } = config;
-
-      if (pingGrace) {
-
-        this.pingGraceTimeoutPromise = delayForDuration(pingGrace);
-        await this.pingGraceTimeoutPromise;
-
-        this.stateChangeInProgress = false;
-      }
-    });
-  }
-  
-  async checkAutoOff() {
-    await catchDelayCancelError(async () => {
-      const { config, log, name, state, serviceManager } = this;
-      const { disableAutomaticOff, enableAutoOff, onDuration } = config;
-
-      if (state.switchState && enableAutoOff) {
-        log(
-          `${name} setSwitchState: (automatically turn off in ${onDuration} seconds)`
-        );
-
-        this.autoOffTimeoutPromise = delayForDuration(onDuration);
-        await this.autoOffTimeoutPromise;
-
-        serviceManager.setCharacteristic(Characteristic.Active, false);
-      }
-    });
-  }
-
-  async checkAutoOn() {
-    await catchDelayCancelError(async () => {
-      const { config, log, name, state, serviceManager } = this;
-      const { disableAutomaticOn, enableAutoOn, offDuration } = config;
-
-      if (!state.switchState && enableAutoOn) {
-        log(
-          `${name} setSwitchState: (automatically turn on in ${offDuration} seconds)`
-        );
-
-        this.autoOnTimeoutPromise = delayForDuration(offDuration);
-        await this.autoOnTimeoutPromise;
-
-        serviceManager.setCharacteristic(Characteristic.Active, true);
-      }
-    });
+    if (isLatest()) {this.checkAutoOnOff();}
   }
 
   getServices() {
@@ -188,6 +32,9 @@ class TVAccessory extends BroadlinkRMAccessory {
   setupServiceManager() {
     const { data, name, config, serviceManagerType, log } = this;
     const { on, off } = data || {};
+
+    // Like the power button: "No Response" while the BroadLink can't be used
+    const whenAvailable = (handler) => this.serviceManager.guardAvailability(this, handler);
 
     this.serviceManagers = [];
     this.serviceManager = new ServiceManagerTypes[serviceManagerType](
@@ -220,8 +67,8 @@ class TVAccessory extends BroadlinkRMAccessory {
 
     this.serviceManager
       .getCharacteristic(Characteristic.ActiveIdentifier)
-      .on('get', (callback) => callback(null, this.state.input || 0))
-      .on('set', (newValue, callback) => {
+      .on('get', whenAvailable((callback) => callback(null, this.state.input || 0)))
+      .on('set', whenAvailable((newValue, callback) => {
         if (
           !data ||
           !data.inputs ||
@@ -244,11 +91,11 @@ class TVAccessory extends BroadlinkRMAccessory {
         });
 
         callback(null);
-      });
+      }));
 
     this.serviceManager
       .getCharacteristic(Characteristic.RemoteKey)
-      .on('set', (newValue, callback) => {
+      .on('set', whenAvailable((newValue, callback) => {
         if (!data || !data.remote) {
           log(`${name} RemoteKey: No remote keys found. Ignoring request.`);
           callback(null);
@@ -306,19 +153,11 @@ class TVAccessory extends BroadlinkRMAccessory {
 
         this.performSend(hexData);
         callback(null);
-      });
-
-    this.serviceManager
-      .getCharacteristic(Characteristic.PictureMode)
-      .on('set', function(newValue, callback) {
-        // Not found yet
-        console.log('set PictureMode => setNewValue: ' + newValue);
-        callback(null);
-      });
+      }));
 
     this.serviceManager
       .getCharacteristic(Characteristic.PowerModeSelection)
-      .on('set', (newValue, callback) => {
+      .on('set', whenAvailable((newValue, callback) => {
         if (!data || !data.powerMode) {
           log(
             `${name} PowerModeSelection: No settings data found. Ignoring request.`
@@ -347,7 +186,7 @@ class TVAccessory extends BroadlinkRMAccessory {
 
         this.performSend(hexData);
         callback(null);
-      });
+      }));
 
     const speakerService = new Service.TelevisionSpeaker('Speaker', 'Speaker');
 
@@ -364,7 +203,7 @@ class TVAccessory extends BroadlinkRMAccessory {
 
     speakerService
       .getCharacteristic(Characteristic.VolumeSelector)
-      .on('set', (newValue, callback) => {
+      .on('set', whenAvailable((newValue, callback) => {
         if (!data || !data.volume) {
           log(
             `${name} VolumeSelector: No settings data found. Ignoring request.`
@@ -393,10 +232,10 @@ class TVAccessory extends BroadlinkRMAccessory {
 
         this.performSend(hexData);
         callback(null);
-      });
+      }));
     speakerService
       .getCharacteristic(Characteristic.Mute)
-      .on('set', (newValue, callback) => {
+      .on('set', whenAvailable((newValue, callback) => {
         if (!data || !data.volume || !data.volume.mute) {
           log(
             `${name} VolumeSelector: No mute data found. Ignoring request.`
@@ -416,7 +255,7 @@ class TVAccessory extends BroadlinkRMAccessory {
 
         this.performSend(hexData);
         callback(null);         
-      });
+      }));
 
     this.serviceManagers.push(speakerService);
 

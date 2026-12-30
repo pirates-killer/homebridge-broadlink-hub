@@ -8,7 +8,23 @@ const BroadlinkRMAccessory = require('./accessory');
 
 class WindowCoveringAccessory extends BroadlinkRMAccessory {
 
+  correctReloadedState (state) {
+    // Stopped while it was moving: nothing stopped the motor, so it ran on to the end
+    if (state.positionState === Characteristic.PositionState.INCREASING) {state.currentPosition = 100;}
+    if (state.positionState === Characteristic.PositionState.DECREASING) {state.currentPosition = 0;}
+    state.positionState = Characteristic.PositionState.STOPPED;
+    if (state.currentPosition !== undefined) {state.targetPosition = state.currentPosition;}
+  }
+
+  // A blind that is where it should be needs no code (and none is sent after a restart: it would
+  // move by itself, and "stop" is a favourite position on some)
+  resendsByDefault () {
+    return false;
+  }
+
   setDefaults () {
+    super.setDefaults();
+
     const { config, state } = this;
     const { currentPosition, positionState } = state;
     const { initialDelay, totalDurationOpen, totalDurationClose } = config;
@@ -58,9 +74,6 @@ class WindowCoveringAccessory extends BroadlinkRMAccessory {
 
       this.reset();
 
-      // Ignore if no change to the targetPosition
-      if (state.targetPosition === previousValue && !config.allowResend) {return;}
-
       // `initialDelay` allows multiple `window-covering` accessories to be updated at the same time
       // without RF interference by adding an offset to each `window-covering` accessory
       this.initialDelayPromise = delayForDuration(initialDelay);
@@ -74,19 +87,22 @@ class WindowCoveringAccessory extends BroadlinkRMAccessory {
       // Determine if we're opening or closing
       const difference = state.targetPosition - state.currentPosition;
 
+      let direction;
+
       if (difference > 0) {
-        state.positionState = Characteristic.PositionState.INCREASING
+        direction = Characteristic.PositionState.INCREASING
         hexData = open
       } else if (difference < 0) {
-        state.positionState = Characteristic.PositionState.DECREASING
+        direction = Characteristic.PositionState.DECREASING
         hexData = close
       } else {
-        state.positionState = Characteristic.PositionState.STOPPED
-        hexData = stop
+        // Asked again ("allowResend") for where it should be: somebody may have moved it. In between
+        // there is no code for that.
+        direction = Characteristic.PositionState.STOPPED
+        hexData = state.targetPosition === 100 ? open : state.targetPosition === 0 ? close : undefined
       }
-      
+
       // Not confirmed: it didn't move. The position stays and the target goes back (afterRevert).
-      const direction = state.positionState;
       if (!(await this.performSend(hexData))) {return;}
 
       // A newer target is on its way: if that one fails, this movement is the one to follow
@@ -97,6 +113,11 @@ class WindowCoveringAccessory extends BroadlinkRMAccessory {
 
       // Follow the movement in the background
       this.interruptedMove = undefined;
+      state.positionState = direction;
+      if (direction === Characteristic.PositionState.STOPPED) {
+        serviceManager.updateCharacteristic(Characteristic.PositionState, direction);
+        return;
+      }
       settle(log, `${name} setTargetPosition`, this.followMovement());
     });
   }
@@ -139,7 +160,7 @@ class WindowCoveringAccessory extends BroadlinkRMAccessory {
       const { config, name, log, state, logLevel, serviceManager } = this;
       const { totalDurationOpen, totalDurationClose } = config;
 
-      serviceManager.setCharacteristic(Characteristic.PositionState, state.positionState);
+      this.show('positionState', state.positionState);
 
       let difference = state.targetPosition - state.currentPosition
       let positionStateDescription = null;
@@ -172,7 +193,7 @@ class WindowCoveringAccessory extends BroadlinkRMAccessory {
         //       fractional value (e.g. 0.00001) but that requires significant changes to the code base.
 
         const currentValue = this.getUpToDatePosition(state)
-        serviceManager.setCharacteristic(Characteristic.CurrentPosition, currentValue);
+        this.show('currentPosition', currentValue);
         
         this.startUpdatingCurrentPositionAtIntervals(true, name, log);
       } else {
@@ -184,7 +205,7 @@ class WindowCoveringAccessory extends BroadlinkRMAccessory {
 
       await this.stopWindowCovering();
 
-      serviceManager.setCharacteristic(Characteristic.CurrentPosition, state.targetPosition);
+      this.show('currentPosition', state.targetPosition);
     });
   }
 
@@ -203,7 +224,7 @@ class WindowCoveringAccessory extends BroadlinkRMAccessory {
       log(`\x1b[33m[WARNING]\x1b[0m ${name}: the stop code was not confirmed by the BroadLink, so it may have moved further than the Home app shows.`);
     }
 
-    serviceManager.setCharacteristic(Characteristic.PositionState, Characteristic.PositionState.STOPPED);
+    this.show('positionState', Characteristic.PositionState.STOPPED);
   }
 
   async checkOpenOrCloseCompletely (isLatest) {
@@ -217,7 +238,7 @@ class WindowCoveringAccessory extends BroadlinkRMAccessory {
     const { targetPosition } = state;
     if (await this.performSend(hexData)) {
       this.interruptedMove = undefined;
-      serviceManager.setCharacteristic(Characteristic.CurrentPosition, targetPosition);
+      this.show('currentPosition', targetPosition);
       if (isLatest()) {settle(log, `${name} setTargetPosition`, this.stopWindowCovering());}
     }
 
@@ -269,7 +290,7 @@ class WindowCoveringAccessory extends BroadlinkRMAccessory {
 
       if (!isFirst) {               
         const currentValue = this.getUpToDatePosition(state)
-        serviceManager.setCharacteristic(Characteristic.CurrentPosition, currentValue);
+        this.show('currentPosition', currentValue);
 
         if (logLevel <= 2) {log(`${name} setTargetPosition: updated position to ${currentValue} (${positionStateDescription})`)}
       }

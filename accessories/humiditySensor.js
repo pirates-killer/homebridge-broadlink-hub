@@ -27,33 +27,6 @@ class HumiditySensorAccessory extends HumidifierAccessory {
     state.firstHumidityUpdate = true;
   }
 
-  reset () {
-    super.reset();
-  }
-
-  // Device Temperature Methods
-  async monitorHumidity () {
-    const { config, host, log, logLevel, name, state } = this;
-
-    const device = getDevice({ host, log });
-
-    // Try again in a second if we don't have a device yet
-    if (!device) {
-      await delayForDuration(1);
-      this.monitorHumidity();
-      return;
-    }
-
-    if (logLevel <=1) {log(`${name} monitorHumidity`);}
-
-    //Broadlink module emits 'temperature for both sensors.
-    device.on('temperature', this.onHumidity.bind(this));
-    device.checkHumidity();
-
-    this.updateHumidityUI();
-    if (!config.isUnitTest) {setInterval(guard(this.log, `${this.name} humidity update`, this.updateHumidityUI.bind(this)), config.humidityUpdateFrequency * 1000)}
-  }
-
   needsBroadlink () {
     return !this.config.mqttURL && !this.config.humidityFilePath;
   }
@@ -79,7 +52,8 @@ class HumiditySensorAccessory extends HumidifierAccessory {
   getBatteryLevel (callback) {
     const { config, name, state, log, logLevel } = this;
     if (logLevel <=1) {log(`\x1b[34m[DEBUG]\x1b[0m ${name} Battery Level:`,state.batteryLevel);}
-    callback(null, parseFloat(state.batteryLevel));
+    const level = parseFloat(state.batteryLevel);
+    callback(null, Number.isFinite(level) ? level : 100); // HAP needs a finite number
   }
 
   // Service Manager Setup

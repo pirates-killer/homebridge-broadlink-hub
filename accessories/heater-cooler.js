@@ -9,8 +9,8 @@ const catchDelayCancelError = require('../helpers/catchDelayCancelError');
 const { getDevice, discoverDevices } = require('../helpers/getDevice');
 const BroadlinkRMAccessory = require('./accessory');
 const { guard, settle } = require('../helpers/guard');
-const { codesOf, hasCode } = require('../helpers/codes');
-const { noteMissing } = require('../helpers/sendTracking');
+const { codesOf, hasCode, sameCode } = require('../helpers/codes');
+const { noteMissing, trackSends } = require('../helpers/sendTracking');
 const { parseReadingFile, parseW1 } = require('../helpers/readings');
 
 // What the decode functions return when the config has no code for the requested state
@@ -78,6 +78,31 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
     this.monitorTemperature();
   }
 
+  /** The codes of the mode it is in. */
+  modeData() {
+    const { heat, cool } = this.data
+    return (this.state.targetHeaterCoolerState === Characteristic.TargetHeaterCoolerState.COOL ? cool : heat) || {}
+  }
+
+  /** One button for on and off: without knowing its state for sure, it must not be sent. */
+  hasOneButton() {
+    const { on, off } = this.modeData()
+    return sameCode(on, off)
+  }
+
+  // The off code, or the one for the whole state. Not mode, temperature etc.: those are only saved.
+  propertiesToResend() {
+    return this.hasOneButton() ? [] : ['active']
+  }
+
+  /** While it is off a change is only saved: its code could turn the device on. It goes out with "on". */
+  isOff(what) {
+    const { state, log, logLevel, name } = this
+    if (state.active && !this.turningOn) { return false }
+    if (logLevel <= 2) {log(`${name} is ${state.active ? 'just going on' : 'off'}, the ${what} goes out with that`)}
+    return true
+  }
+
   /**
    * Setting default state of accessory for each defined characteristic. This ensures that
    * getCharacteristic calls provide valid data on first run.
@@ -102,7 +127,10 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
 
     if (state.coolingThresholdTemperature === undefined) { state.coolingThresholdTemperature = coolingThresholdTemperature }
     if (state.heatingThresholdTemperature === undefined) { state.heatingThresholdTemperature = heatingThresholdTemperature }
-    if (state.targetHeaterCoolerState === undefined) {
+    // Never set, or a mode that is no longer in the config
+    const { coolMode, heatMode } = config.internalConfig.available
+    const { COOL, HEAT } = Characteristic.TargetHeaterCoolerState
+    if (!(state.targetHeaterCoolerState === COOL && coolMode) && !(state.targetHeaterCoolerState === HEAT && heatMode)) {
       state.targetHeaterCoolerState = defaultMode === "cool" ? Characteristic.TargetHeaterCoolerState.COOL : Characteristic.TargetHeaterCoolerState.HEAT
     }
     if (state.currentTemperature === undefined) { state.currentTemperature = config.defaultNowTemperature }
@@ -142,7 +170,7 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
     if (!state.active) {
       state.currentHeaterCoolerState = Characteristic.CurrentHeaterCoolerState.INACTIVE
       delayForDuration(0.25).then(() => {
-        serviceManager.setCharacteristic(Characteristic.CurrentHeaterCoolerState, Characteristic.CurrentHeaterCoolerState.INACTIVE)
+        this.show('currentHeaterCoolerState', Characteristic.CurrentHeaterCoolerState.INACTIVE)
       }).catch((err) => this.log(`\x1b[31m[ERROR]\x1b[0m ${this.name}: ${err.message}`))
       return
     }
@@ -151,13 +179,13 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
       case Characteristic.TargetHeaterCoolerState.HEAT:
         state.currentHeaterCoolerState = Characteristic.CurrentHeaterCoolerState.HEATING
         delayForDuration(0.25).then(() => {
-          serviceManager.setCharacteristic(Characteristic.CurrentHeaterCoolerState, Characteristic.CurrentHeaterCoolerState.HEATING)
+          this.show('currentHeaterCoolerState', Characteristic.CurrentHeaterCoolerState.HEATING)
         }).catch((err) => this.log(`\x1b[31m[ERROR]\x1b[0m ${this.name}: ${err.message}`))
         break
       case Characteristic.TargetHeaterCoolerState.COOL:
         state.currentHeaterCoolerState = Characteristic.CurrentHeaterCoolerState.COOLING
         delayForDuration(0.25).then(() => {
-          serviceManager.setCharacteristic(Characteristic.CurrentHeaterCoolerState, Characteristic.CurrentHeaterCoolerState.COOLING)
+          this.show('currentHeaterCoolerState', Characteristic.CurrentHeaterCoolerState.COOLING)
         }).catch((err) => this.log(`\x1b[31m[ERROR]\x1b[0m ${this.name}: ${err.message}`))
         break
       default:
@@ -189,6 +217,8 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
     let { heatingThresholdTemperature, coolingThresholdTemperature } = state
 
     if (logLevel <= 2) {log(`Changing target state from ${previousValue} to ${targetHeaterCoolerState}`)}
+    if (this.isOff('mode')) { return }
+
     switch (targetHeaterCoolerState) {
       case Characteristic.TargetHeaterCoolerState.COOL:
         if (available.cool.temperatureCodes) {
@@ -404,6 +434,8 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
     const targetTemperature = targetHeaterCoolerState === Characteristic.TargetHeaterCoolerState.COOL ? coolingThresholdTemperature : heatingThresholdTemperature;
 
     if (logLevel <= 2) {log(`${name} setTemperature: Changing temperature from ${previousValue} to ${targetTemperature}`)}
+    if (this.isOff('temperature')) { return }
+
     hexData = this.decodeHexFromConfig(targetHeaterCoolerState === Characteristic.TargetHeaterCoolerState.COOL ? CharacteristicName.CoolingThresholdTemperature : CharacteristicName.HeatingThresholdTemperature)
 
     await this.sendState(hexData)
@@ -423,27 +455,39 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
     const { targetHeaterCoolerState } = state
     const requestedValue = state.active // state is already set by main handler before this subhandler is called
 
+    // Off again with one button for on and off would turn it on
+    if (!requestedValue && !previousValue && this.hasOneButton() && this.resendSetting === undefined) { return }
+
+    // On again while it is just going on
+    if (requestedValue && this.turningOn) { return }
+
     hexData = this.decodeHexFromConfig(CharacteristicName.ACTIVE)
 
-    if (turnOnWhenOff === true && state.active === Characteristic.Active.ACTIVE && previousValue === Characteristic.Active.INACTIVE) {
-      //Add ON hex to be sent first
-      if (logLevel <= 2) {this.log(`\tAdding ON code first`);}
-      //Add pause to the ON Code
-      const onCode = targetHeaterCoolerState === Characteristic.TargetHeaterCoolerState.COOL ? data.cool.on : data.heat.on;
-      // Append the state code to the On code (with pause). Without temperature codes the state code
-      // is the On code itself: send it once, or a power toggle would switch straight off again.
-      if (hexData !== onCode) {
-        const newCode = codesOf(onCode).map((step) => ({ ...step })); // copies: the config stays as it is
-        if (this.isCode(hexData) && newCode.length) {
-          newCode[newCode.length - 1].pause = 1;
-          newCode.push(...codesOf(hexData));
-        }
-        hexData = newCode;
-      }
-    }
+    const isLatest = this.startAction('power')
+    this.reset() // off must not be followed by what "on" was still going to send
+    this.turningOn = false
 
-    // Not confirmed: the device is still doing what it did
-    if (!(await this.sendState(hexData))) {return}
+    // Add ON hex to be sent first. Without temperature codes the state code is the On code itself:
+    // send it once, or a power toggle would switch straight off again.
+    const onCode = this.modeData().on
+    if (turnOnWhenOff === true && state.active === Characteristic.Active.ACTIVE && previousValue === Characteristic.Active.INACTIVE && hexData !== onCode) {
+      if (logLevel <= 2) {this.log(`\tSending ON code first`);}
+      this.turningOn = true
+      const isOn = await this.sendState(onCode)
+
+      // The device needs a moment before the next code
+      if (isOn && isLatest()) {await catchDelayCancelError(() => (this.pauseTimeoutPromise = delayForDuration(1)))}
+      if (!isLatest()) { return }
+      this.turningOn = false
+      if (!isOn) { return }
+
+      // Everything that was changed until now goes out with this one. If it fails the device is
+      // on all the same, so that doesn't undo "on".
+      await trackSends(async () => {
+        const confirmed = await this.sendState(this.decodeHexFromConfig(CharacteristicName.ACTIVE))
+        if (!confirmed && logLevel <= 4) {this.log(`\x1b[33m[WARNING]\x1b[0m ${this.name} is on, but the code for its mode and temperature did not get through. Change one of them to send it again.`)}
+      })
+    } else if (!(await this.sendState(hexData))) { return } // not confirmed: it is still doing what it did
 
     // Update homebridge and home app state to reflect the cached state of all the available
     // characteristics. This ensures that UI for osciallte, fan speed, etc in the app are in
@@ -469,6 +513,8 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
     const { swingMode } = state
 
     if (logLevel <= 2) {log(`${name} setSwingMode: Changing swing from ${previousValue} to ${Characteristic.SwingMode.SWING_ENABLED}`)}
+    if (this.isOff('swing')) { return }
+
     if (data.swingOn && data.swingOff) {
       hexData = swingMode === Characteristic.SwingMode.SWING_ENABLED ? data.swingOn : data.swingOff
     }
@@ -478,15 +524,7 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
     else {
       hexData = this.decodeHexFromConfig(CharacteristicName.SWING_MODE)
     }
-    if (hexData === NO_CODE) {
-      if (logLevel <= 3) {log(`Swing hex codes not found, resetting state to previous value`)}
-      state.swingMode = previousValue
-      this.serviceManager.service
-        .getCharacteristic(Characteristic.SwingMode)
-        .updateValue(previousValue)
-    } else {
-      await this.performSend(hexData)
-    }
+    await this.sendState(hexData)
   }
 
   /**
@@ -509,16 +547,10 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
       return
     }
 
+    if (this.isOff('fan speed')) { return }
+
     hexData = this.decodeHexFromConfig(CharacteristicName.ROTATION_SPEED)
-    if (hexData === NO_CODE) {
-      if (logLevel <= 3) {log(`Fan speed hex codes not found, resetting back to previous value`)}
-      state.rotationSpeed = previousValue
-      this.serviceManager.service
-        .getCharacteristic(Characteristic.RotationSpeed)
-        .updateValue(previousValue)
-    } else {
-      await this.performSend(hexData)
-    }
+    await this.sendState(hexData)
   }
 
   /**
@@ -557,7 +589,7 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
     device.checkTemperature();
 
     this.updateTemperatureUI();
-    if (!config.isUnitTest) {setInterval(guard(this.log, `${this.name} temperature update`, this.updateTemperatureUI.bind(this)), config.temperatureUpdateFrequency * 1000)}
+    if (!config.isUnitTest) {setInterval(guard(this.log, `${this.name} temperature update`, () => {this.getCurrentTemperature(this.updateTemperatureUI.bind(this))}), config.temperatureUpdateFrequency * 1000)}
   }
 
   onTemperature(temperature, humidity) {
@@ -575,7 +607,7 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
     }
 
     temperature += temperatureAdjustment;
-    if (tempSourceUnits == 'F') {temperature = (temperature - 32) * 5/9;}
+    if (String(tempSourceUnits).toUpperCase() === 'F') {temperature = (temperature - 32) * 5/9;}
     state.currentTemperature = temperature;
     if (logLevel <= 1) {log(`\x1b[34m[DEBUG]\x1b[0m ${name} onTemperature (${temperature})`);}
 
@@ -642,8 +674,7 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
     // Read temperature from mqtt
     if (mqttURL) {
       const temperature = this.mqttValueForIdentifier('temperature');
-      const humidity = noHumidity ? null : this.mqttValueForIdentifier('humidity');
-      this.onTemperature(temperature, humidity);
+      this.onTemperature(temperature, noHumidity ? null : this.mqttHumidity());
 
       return;
     }
@@ -856,7 +887,16 @@ class HeaterCoolerAccessory extends BroadlinkRMAccessory {
       }
       this.mqttValues[identifier] = value;
     }
+
+    // Show it now, as if HomeKit had just asked
+    this.temperatureCallbackQueue[randomUUID()] = () => { };
+    this.onTemperature(this.mqttValues.temperature ?? this.mqttValues.unknown, this.config.noHumidity ? null : this.mqttHumidity());
     this.updateTemperatureUI();
+  }
+
+  /** Not with mqttValueForIdentifier: a topic without a name is the temperature. */
+  mqttHumidity() {
+    return this.mqttValues ? this.mqttValues.humidity : undefined
   }
 
   /**

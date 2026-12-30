@@ -1,11 +1,8 @@
 const ServiceManagerTypes = require('../helpers/serviceManagerTypes');
 const delayForDuration = require('../helpers/delayForDuration');
 const SwitchAccessory = require('./switch');
-const catchDelayCancelError = require('../helpers/catchDelayCancelError');
 
 class SwitchRepeatAccessory extends SwitchAccessory {
-
-  checkStateWithPing () { }
 
   setDefaults () {
     super.setDefaults();
@@ -16,48 +13,20 @@ class SwitchRepeatAccessory extends SwitchAccessory {
     config.sendCount = config.sendCount || 1;
   }
 
-  reset () {
-    super.reset();
+  async sendSwitchCodes (hexData, turnsOn) {
+    const { interval, onSendCount, offSendCount } = this.config;
+    const sendCount = (turnsOn ? onSendCount : offSendCount) || this.config.sendCount;
+    const sends = [];
 
-    // Clear Timeouts
-    if (this.intervalTimeoutPromise) {
-      this.intervalTimeoutPromise.cancel();
-      this.intervalTimeoutPromise = null;
+    for (let index = 0; index < sendCount; index++) {
+      sends.push(this.performSend(hexData));
+
+      if (index < sendCount - 1) {
+        this.intervalTimeoutPromise = delayForDuration(interval);
+        await this.intervalTimeoutPromise;
+      }
     }
-  }
-
-  async setSwitchState (hexData) {
-    await catchDelayCancelError(async () => { 
-      this.reset();
-
-      if (!hexData) {
-        this.checkAutoOnOff();
-
-        return;
-      }
-
-      const { config, state } = this;
-      const { interval, onSendCount, offSendCount } = config;
-      let { sendCount  } = config;
-
-      if (state.switchState && onSendCount) {sendCount = onSendCount;}
-      if (!state.switchState && offSendCount) {sendCount = offSendCount;}
-    
-      const sends = [];
-
-      // Itterate through each hex config in the array
-      for (let index = 0; index < sendCount; index++) {
-        sends.push(this.performSend(hexData));
-
-        if (index < sendCount - 1) {
-          this.intervalTimeoutPromise = delayForDuration(interval);
-          await this.intervalTimeoutPromise;
-        }
-      }
-      await Promise.all(sends);
-
-      this.checkAutoOnOff();
-    })
+    await Promise.all(sends);
   }
 
   setupServiceManager () {
@@ -76,8 +45,8 @@ class SwitchRepeatAccessory extends SwitchAccessory {
       setMethod: this.setCharacteristicValue,
       bind: this,
       props: {
-        onData: (typeof data === 'object') ? data.on : data,
-        offData: (typeof data === 'object') ? data.off : undefined,
+        onData: (data && typeof data === 'object') ? data.on : data,
+        offData: (data && typeof data === 'object') ? data.off : undefined,
         setValuePromise: this.setSwitchState.bind(this)
       }
     });

@@ -12,6 +12,7 @@ class ServiceManager {
     
     this.service = new serviceType(name);
     this.characteristics = {}
+    this.props = {}
 
     this.addNameCharacteristic()
   }
@@ -29,7 +30,6 @@ class ServiceManager {
   }
 
   refreshCharacteristicUI (characteristic) {
-    //Historically, we refreshed the UI using getValue(). This is being depricated and replaced by the parameter value, which unfortunately does not refresh the UI, instaed use updateCharacteristic(characteristic, value)
     this.updateCharacteristic(characteristic, this.service.getCharacteristic(characteristic).value);
   }
 
@@ -42,6 +42,7 @@ class ServiceManager {
     let handler;
     if (props) {
       props.propertyName = name
+      this.props[name] = props
 
       assert('A value for `bind` is required if you are setting `props`')
       handler = method.bind(bind, props);

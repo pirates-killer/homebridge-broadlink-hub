@@ -2,6 +2,10 @@ const persistentState = require('./helpers/persistentState');
 const { trackSends } = require('../helpers/sendTracking');
 const { getDevice } = require('../helpers/getDevice');
 const { getHap } = require('../helpers/hap');
+const { guard } = require('../helpers/guard');
+const { sameCode } = require('../helpers/codes');
+const waitFor = require('../helpers/delayForDuration');
+const catchDelayCancelError = require('../helpers/catchDelayCancelError');
 
 const NOT_FOUND = 'has not been found on the network yet';
 let mqtt; // loaded on first use: only accessories with mqttURL need it
@@ -20,17 +24,8 @@ const addSaveProxy = (name, target, saveFunc) => {
   return new Proxy(target, handler);
 }
 
-// HomeKit gives up on a write after about 9 s. An action that takes longer (a long code sequence)
-// is answered before that and corrected afterwards if it fails.
-const CONFIRM_LIMIT = 7;
-
-const settledWithin = (promise, seconds) => new Promise((resolve) => {
-  const timer = setTimeout(resolve, seconds * 1000);
-  promise.then((value) => {
-    clearTimeout(timer);
-    resolve(value);
-  });
-});
+// "resendDataAfterReload": how long after a restart the BroadLink may still turn up (seconds).
+const RESEND_LIMIT = 600;
 
 class HomebridgeAccessory {
 
@@ -49,6 +44,9 @@ class HomebridgeAccessory {
 
     this.state = {}
 
+    // What the config says about "allowResend" (undefined: nothing), before any default is filled in
+    this.resendSetting = config.allowResend ?? (config.preventResendHex === undefined ? undefined : !config.preventResendHex);
+
     this.checkConfig(config)
     this.setupServiceManager()
     this.loadState()
@@ -59,13 +57,17 @@ class HomebridgeAccessory {
   }
 
   setDefaults() {
-    if (this.config.allowResend === undefined) {
-      if (this.config.preventResendHex === undefined) {
-        this.config.allowResend = true;
-      } else {
-        this.config.allowResend = !this.config.preventResendHex;
-      }
-    }
+    this.config.allowResend = this.resendSetting ?? this.resendsByDefault();
+  }
+
+  /** Without "allowResend" in the config: send the code for a state Home already shows? */
+  resendsByDefault() {
+    return true;
+  }
+
+  /** The same for one property. One button for both states only if the config says so: it would switch over. */
+  resends({ onData, offData }) {
+    return this.resendSetting ?? (this.resendsByDefault() && !sameCode(onData, offData));
   }
 
   restoreStateOrder() { }
@@ -134,47 +136,47 @@ class HomebridgeAccessory {
   }
 
   async setCharacteristicValue(props, value, callback) {
-    const { config, host, log, name, logLevel } = this;
+    const { config, host, log, name } = this;
+    const { propertyName, onData, offData, setValuePromise, ignorePreviousValue, confirm } = props;
+    const capitalizedPropertyName = propertyName.charAt(0).toUpperCase() + propertyName.slice(1);
+
+    const isResend = Boolean(this.isResending); // the remembered state, after a restart
+    if (this.isReloadingState && !isResend) {this.usedSinceRestart = true;}
+
+    // HomeKit gives up on a write after about 9 s. An action that takes longer (a long "delay" or
+    // code sequence) is answered before that and corrected afterwards if it fails.
+    let timer = null;
+    const answer = (error) => {
+      if (!callback) {return;}
+      clearTimeout(timer);
+      callback(error);
+      callback = null;
+    };
+    timer = setTimeout(answer, HomebridgeAccessory.CONFIRM_LIMIT * 1000, null);
 
     try {
-      const { delay, resendDataAfterReload, allowResend } = config;
-      const { service, propertyName, onData, offData, setValuePromise, ignorePreviousValue, confirm } = props;
+      if (config.delay) {
+        if (this.logLevel <= 3) {log(`${name} set${capitalizedPropertyName}: ${value} (delaying by ${config.delay}s)`);}
 
-      const capitalizedPropertyName = propertyName.charAt(0).toUpperCase() + propertyName.slice(1);
-
-      if (delay) {
-        if (this.logLevel <= 3) {log(`${name} set${capitalizedPropertyName}: ${value} (delaying by ${delay}s)`);}
-
-        await delayForDuration(delay);
+        await this.sharedDelay(config.delay);
       }
 
       if (this.logLevel <= 2) {log(`${name} set${capitalizedPropertyName}: ${value}`);}
 
-      if (this.isReloadingState && !resendDataAfterReload) {
-        this.state[propertyName] = value;
+      // Never set: Home shows "off", which only matters if the off code would turn it on
+      const isShown = this.state[propertyName] == value || (this.state[propertyName] === undefined && !value && sameCode(onData, offData));
+      if (!isResend && !ignorePreviousValue && isShown && !this.resends(props)) {
+        if (this.logLevel <= 3) {log(`${name} set${capitalizedPropertyName}: already ${value} (no data sent)`);}
 
-        if (this.logLevel <= 3) {log(`${name} set${capitalizedPropertyName}: already ${value} (no data sent - A)`);}
-
-        callback(null);
+        answer(null);
         return;
       }
 
-      if (!ignorePreviousValue && this.state[propertyName] == value && !this.isReloadingState) {
-        if (!allowResend) {
-          if (this.logLevel <= 3) {log(`${name} set${capitalizedPropertyName}: already ${value} (no data sent - B)`);}
-
-          callback(null);
-          return;
-        }
-      }
-
-      let previousValue = this.state[propertyName];
-      if (this.isReloadingState && resendDataAfterReload) {
-        previousValue = undefined
-      }
+      const before = this.state[propertyName];
+      const previousValue = isResend ? undefined : before; // sent again as if it was never set
 
       this.state[propertyName] = value;
-      const action = this.trackAction(propertyName, previousValue);
+      const action = this.trackAction(propertyName, before);
 
       // Set toggle data if this is a toggle
       const data = value ? onData : offData;
@@ -183,12 +185,22 @@ class HomebridgeAccessory {
       // tile goes back to what it showed, rather than showing a state the device never got.
       // Locks and garage doors ("confirm") wait for the result, so HomeKit gets the error.
       const done = trackSends(() => {
-        if (setValuePromise) {return setValuePromise(data, previousValue);}
+        if (setValuePromise) {return setValuePromise(data, previousValue, { isResend, before });}
         if (data) {return this.performSetValueAction({ host, data, log, name });}
       })
         .then((sends) => {
           const failed = Boolean(sends.failed || sends.missing);
-          this.afterSend(props, value, action.finish(value, sends.sent > 0 && !failed), sends);
+          const goBackTo = action.finish(value, sends.sent > 0 && !failed && sends.result !== false);
+
+          if (failed && action.hasNewer()) {
+            // The same was asked again and is still being sent: that one decides what is shown
+            action.leave();
+            this.afterSend({ ...props, noRevert: true }, value, goBackTo, sends);
+          } else if (!failed && action.wasLeft()) {
+            this.afterSend(props, value, goBackTo, { sent: 1, failed: 1 }); // it had nothing to send itself
+          } else {
+            this.afterSend(props, value, goBackTo, sends);
+          }
           return failed;
         })
         .catch((err) => {
@@ -197,17 +209,45 @@ class HomebridgeAccessory {
           return true;
         });
 
-      if (confirm && await settledWithin(done, CONFIRM_LIMIT)) {
+      if (confirm && await done) {
         const { HapStatusError, HAPStatus } = getHap();
-        callback(new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE));
+        answer(new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE));
         return;
       }
 
-      callback(null);
+      answer(null);
     } catch (err) {
       if (this.logLevel <= 4) {log('setCharacteristicValue error:', err.message)}
-      callback(err)
+      answer(err);
     }
+  }
+
+  /** The writes of one request (a scene) wait together, so they also go on together. */
+  sharedDelay(seconds) {
+    if (!this.delaying) {
+      this.delaying = delayForDuration(seconds);
+      setImmediate(() => {this.delaying = undefined;});
+    }
+
+    return this.delaying;
+  }
+
+  /**
+   * An automatic change (auto off, auto lock ...) after so many seconds. While its BroadLink can't
+   * be used it waits: the change would be refused, and then never happen. `timer` is the property
+   * that holds the running timer; cancelling that stops it.
+   */
+  async automatic(timer, seconds, change) {
+    await catchDelayCancelError(async () => {
+      if (this[timer]) {this[timer].cancel();}
+      for (let wait = seconds; ; wait = 1) {
+        this[timer] = waitFor(wait);
+        await this[timer];
+        if (!this.unavailableReason()) {break;}
+      }
+      this[timer] = null;
+      change();
+    });
   }
 
   /**
@@ -216,21 +256,42 @@ class HomebridgeAccessory {
    */
   trackAction(propertyName, previousValue) {
     this.pendingActions = this.pendingActions || {};
-    const pending = this.pendingActions[propertyName] = this.pendingActions[propertyName] || { count: 0 };
-    if (!pending.count) {pending.confirmed = previousValue;}
-    pending.count += 1;
+    const pending = this.pendingActions[propertyName] = this.pendingActions[propertyName] || { running: new Set(), last: 0 };
+    if (!pending.running.size) {
+      pending.confirmed = previousValue;
+      pending.left = false;
+    }
+    const id = pending.last += 1;
+    pending.running.add(id);
+    const hasNewer = () => [...pending.running].some((other) => other > id);
 
-    let finished = false;
     return {
       finish: (value, confirmed) => {
-        if (finished) {return pending.confirmed;}
-        finished = true;
-        pending.count -= 1;
+        if (!pending.running.delete(id)) {return pending.confirmed;}
         const goBackTo = pending.confirmed;
-        if (confirmed) {pending.confirmed = value;}
+        if (confirmed) {
+          pending.confirmed = value;
+          pending.left = false;
+        }
         return goBackTo;
+      },
+      hasNewer,
+      leave: () => {pending.left = true;},
+      wasLeft: () => {
+        if (!pending.left || hasNewer()) {return false;}
+        pending.left = false;
+        return true;
       }
     };
+  }
+
+  /**
+   * Show what the device is doing now (a current state or position). Not with setCharacteristic:
+   * that is refused while the BroadLink is away, and the tile would say "Closing..." for good.
+   */
+  show(propertyName, value) {
+    this.state[propertyName] = value;
+    this.serviceManager.updateCharacteristic(this.serviceManager.getCharacteristicTypeForName(propertyName), value);
   }
 
   /** Called after a value went back because its code failed (accessories override it). */
@@ -260,7 +321,7 @@ class HomebridgeAccessory {
 
     this.state[propertyName] = previousValue;
     if (type) {this.serviceManager.updateCharacteristic(type, previousValue);}
-    if (this.logLevel <= 4) {this.log(`\x1b[33m[WARNING]\x1b[0m ${this.name} set${capitalizedPropertyName}: ${value} not done, ${what}. Showing ${previousValue} again.`);}
+    if (this.logLevel <= 4) {this.log(`\x1b[33m[WARNING]\x1b[0m ${this.name} set${capitalizedPropertyName}: ${value} not done, ${what}.${previousValue == value ? '' : ` Showing ${previousValue} again.`}`);}
     this.afterRevert(propertyName);
   }
 
@@ -299,7 +360,8 @@ class HomebridgeAccessory {
 
     // Load state from file
     const restoreStateOrder = this.restoreStateOrder();
-    const state = persistentState.load({ host, name }) || {};
+    const remembered = persistentState.load({ host, name });
+    const state = remembered || {};
 
     // Allow each accessory to correct the state if necessary
     this.correctReloadedState(state);
@@ -309,41 +371,65 @@ class HomebridgeAccessory {
       persistentState.save({ host, name, state });
     });
 
-    // Refresh the UI and resend data based on existing state
-    Object.keys(serviceManager.characteristics).forEach((name) => {
-      if (this.state[name] === undefined) {return;}
+    // Give HomeKit the remembered state. Use timeout as we want to make sure this doesn't happen
+    // until after all child contructor code has run
+    setTimeout(guard(log, `${name} (remembered state)`, () => {
+      Object.keys(serviceManager.characteristics).forEach((property) => {
+        const value = this.state[property];
+        if (value === undefined || value === null || Number.isNaN(value)) {return;}
+        serviceManager.updateCharacteristic(serviceManager.characteristics[property], value);
+      });
+    }), 200);
 
-      const characteristcType = serviceManager.characteristics[name];
-
-      // Refresh the UI for any state that's been set once the init has completed
-      // Use timeout as we want to make sure this doesn't happen until after all child contructor code has run
-      setTimeout(() => {
-        if (persistState) {serviceManager.refreshCharacteristicUI(characteristcType);}
-      }, 200);
-
-      // Re-set the value in order to resend
-      if (resendDataAfterReload) {
-
-        // Delay to allow Broadlink to be discovered
-        setTimeout(() => {
-          const value = this.state[name];
-
-          serviceManager.setCharacteristic(characteristcType, value);
-        }, (resendDataAfterReloadDelay * 1000));
-      }
-    })
-
-    if (resendDataAfterReload) {
+    if (resendDataAfterReload && remembered) { // a new accessory has nothing to send
       this.isReloadingState = true;
-
-      setTimeout(() => {
-        this.isReloadingState = false;
-
-        if (this.logLevel <= 2) {log(`${name} Accessory Ready`);}
-      }, (resendDataAfterReloadDelay * 1000) + 300);
+      setTimeout(guard(log, `${name} (sending its state again)`, () => this.resendState()), resendDataAfterReloadDelay * 1000);
     } else {
       if (this.logLevel <= 2) {log(`${name} Accessory Ready`);}
     }
+  }
+
+  /** "resendDataAfterReload": once the BroadLink is there, unless the accessory was used meanwhile. */
+  async resendState() {
+    const { log, name } = this;
+
+    for (let seconds = 0; this.unavailableReason(); seconds++) {
+      if (seconds >= RESEND_LIMIT) {
+        this.isReloadingState = false;
+        if (this.logLevel <= 3) {log(`\x1b[33m[WARNING]\x1b[0m ${name}: its state was not sent again after the restart, the BroadLink came too late.`);}
+        return;
+      }
+      await delayForDuration(1);
+    }
+
+    this.isReloadingState = false;
+    if (!this.usedSinceRestart) {await this.sendAgain();}
+    if (this.logLevel <= 2) {log(`${name} Accessory Ready`);}
+  }
+
+  /** Send the remembered state again, the way HomeKit would set it. */
+  async sendAgain() {
+    const { serviceManager, state } = this;
+
+    this.isResending = true;
+    try {
+      for (const property of this.propertiesToResend()) {
+        const type = serviceManager.getCharacteristicTypeForName(property);
+        const { onData, offData } = serviceManager.props[property] || {};
+        if (!type || state[property] === undefined || sameCode(onData, offData)) {continue;}
+        serviceManager.setCharacteristic(type, state[property]);
+      }
+    } finally {
+      this.isResending = false;
+    }
+  }
+
+  /**
+   * What sendAgain() sends, in this order. Nothing by default: each type says what is safe. A
+   * device that was off only gets "off", a toggle is never sent, and nothing unlocks or opens.
+   */
+  propertiesToResend() {
+    return [];
   }
 
   getInformationServices() {
@@ -508,6 +594,8 @@ class HomebridgeAccessory {
     return value;
   }
 }
+
+HomebridgeAccessory.CONFIRM_LIMIT = 7;
 
 module.exports = HomebridgeAccessory;
 

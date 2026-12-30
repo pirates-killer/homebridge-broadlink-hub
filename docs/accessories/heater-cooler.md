@@ -213,3 +213,7 @@ This plugin support accessories with different types and combination of availabl
 	}
 }
 ```
+
+## While it is off
+
+A mode, temperature, fan speed or swing that is changed while the heater-cooler is off is only saved, because its code could turn the device on. Turning it on sends `on`, and a second later the code for all of it.

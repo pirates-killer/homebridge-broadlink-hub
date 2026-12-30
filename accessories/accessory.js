@@ -5,7 +5,8 @@ const { HomebridgeAccessory } = require('../base');
 const sendData = require('../helpers/sendData');
 const delayForDuration = require('../helpers/delayForDuration');
 const catchDelayCancelError = require('../helpers/catchDelayCancelError');
-const { codesOf } = require('../helpers/codes');
+const { codesOf, hasCode } = require('../helpers/codes');
+const { noteMissing } = require('../helpers/sendTracking');
 
 class BroadlinkRMAccessory extends HomebridgeAccessory {
 
@@ -128,6 +129,16 @@ class BroadlinkRMAccessory extends HomebridgeAccessory {
     });
 
     return ok;
+  }
+
+  /** For a control that does nothing without a code: then it goes back to what it showed. */
+  async sendRequired (data) {
+    if (!hasCode(data)) {
+      noteMissing();
+      return false;
+    }
+
+    return this.performSend(data);
   }
 
   async performRepeatSend (step) {

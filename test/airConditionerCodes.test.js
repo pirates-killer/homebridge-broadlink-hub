@@ -17,8 +17,10 @@ describe('air conditioner: codes', () => {
     it(`sends codes saved as ${form}`, async () => {
       const t = ac({ defaultCoolTemperature: 22, data: { off: 'OFF', cool22: code, cool23: 'C23' } });
       await mode(t, COOL);
-      await t.tap(Characteristic.TargetTemperature, 23);
-      await t.tap(Characteristic.TargetTemperature, 22);
+      for (const temperature of [23, 22]) {
+        await t.tap(Characteristic.TargetTemperature, temperature);
+        await wait(0.01);
+      }
       expect(t.sent()).to.deep.equal(['C22', 'C23', 'C22']);
     });
   }

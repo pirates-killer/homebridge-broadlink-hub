@@ -17,7 +17,7 @@ Every accessory has a `type`. The settings page has forms for the common ones; a
 | [`garage-door-opener`](accessories/garage-door-opener.md) | Garage door | `open`, `close`, `lock`, `unlock` | ✓ |
 | [`lock`](accessories/lock.md) | Lock | `lock`, `unlock` | ✓ |
 | [`window-covering`](accessories/window-covering.md) | Blind / curtain | `open`, `close`, `stop`, `openCompletely`, `closeCompletely` | ✓ |
-| [`window`](accessories/window-covering.md?id=window) | Window | as `window-covering` | JSON |
+| [`window`](accessories/window-covering.md?id=window) | Blind / curtain | as `window-covering` | JSON |
 | [`temperatureSensor`](accessories/sensors.md) | Temperature sensor | — | JSON |
 | [`humiditySensor`](accessories/sensors.md) | Humidity sensor | — | JSON |
 | [`switch-multi`](accessories/switch-multi.md), [`switch-repeat`](accessories/switch-multi.md), [`switch-multi-repeat`](accessories/switch-multi.md) | Switch | lists of codes | JSON |

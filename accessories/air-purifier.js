@@ -3,12 +3,9 @@ const FanAccessory = require('./fan');
 
 class AirPurifierAccessory extends FanAccessory {
 
-  async setSwitchState (hexData, previousValue) {
-    const confirmed = await super.setSwitchState(hexData, previousValue);
-
-    if (confirmed !== false) {this.updateCurrentState();}
-
-    return confirmed;
+  async setSwitchState (...args) {
+    await super.setSwitchState(...args);
+    this.updateCurrentState();
   }
 
   afterRevert (propertyName) {
@@ -26,7 +23,11 @@ class AirPurifierAccessory extends FanAccessory {
     // Set the CurrentAirPurifierState to match the switch state
     log(`${name} setTargetState: currently ${previousValue === 0 ? 'manual' : 'auto'}, changing to ${state.targetState === 0 ? 'manual' : 'auto'}`);
 
-    await this.performSend(hexData);
+    await this.sendSetting(hexData);
+  }
+
+  settingsToResend () {
+    return ['targetState', 'lockPhysicalControls', ...super.settingsToResend()];
   }
 
   updateCurrentState() {
@@ -55,10 +56,9 @@ class AirPurifierAccessory extends FanAccessory {
       swingToggle
     } = data || {};
 
-    // Defaults
+    this.setDefaults();
+
     if (config.showLockPhysicalControls !== false) {config.showLockPhysicalControls = true}
-    if (config.showSwingMode !== false && config.hideSwingMode !== true) {config.showSwingMode = true}
-    if (config.showRotationDirection !== false && config.hideRotationDirection !== true) {config.showRotationDirection = true}
 
     this.serviceManager = new ServiceManagerTypes[serviceManagerType](name, Service.AirPurifier, this.log);
 
@@ -107,7 +107,7 @@ class AirPurifierAccessory extends FanAccessory {
         props: {
           onData: lockControls,
           offData: unlockControls,
-          setValuePromise: this.performSend.bind(this)
+          setValuePromise: this.sendSetting.bind(this)
         }
       });
     }
@@ -122,7 +122,7 @@ class AirPurifierAccessory extends FanAccessory {
         props: {
           onData: swingToggle,
           offData: swingToggle,
-          setValuePromise: this.performSend.bind(this)
+          setValuePromise: this.sendSetting.bind(this)
         }
       });
     }
@@ -137,6 +137,7 @@ class AirPurifierAccessory extends FanAccessory {
         setValuePromise: this.setFanSpeed.bind(this)
       }
     });
+    this.setSpeedSteps();
   }
 }
 

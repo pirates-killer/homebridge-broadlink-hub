@@ -32,4 +32,8 @@
 
 ## window
 
-`"type": "window"` is identical but appears as a window (for motorised windows or skylights).
+`"type": "window"` is the same accessory, and also appears as a blind in the Home app. Use either.
+
+## After a restart
+
+If Homebridge stops while a blind is moving, nothing stops the motor, so it runs on to the end. The Home app then shows it fully open or closed. The plugin never moves a blind by itself after a restart.

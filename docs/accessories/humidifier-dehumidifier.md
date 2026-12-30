@@ -9,7 +9,7 @@
 | `on`, `off` | Power. |
 | `targetStateHumidifier` | Switch to humidifying. |
 | `targetStateDehumidifier` | Switch to dehumidifying. |
-| `fanOnly` | Fan-only mode, where the device supports it. |
+| `fanOnly` | Fan-only mode, sent when the humidity is fine. Without it `off` is sent then, and `on` before the next start. |
 | `fanSpeedNN`, `swingToggle` | As for the [fan](accessories/fan.md?id=codes). |
 | `lockControls`, `unlockControls` | Child lock. |
 
@@ -25,7 +25,7 @@ When it is turned on, the power code goes first and then the code for the mode.
 | `humidityUpdateFrequency` | `10` | Seconds between humidity readings. |
 | `humidityAdjustment` | `0` | Added to every humidity reading. |
 | `humidityFilePath` | — | Read humidity from a file instead of the BroadLink ([Sensors](advanced/sensors.md?id=a-file)). |
-| `noHumidity` | `false` | Don't show current humidity. |
+| `noHumidity` | `false` | There are no readings: no *Auto* mode, and it humidifies or dehumidifies until you turn it off. |
 | `showLockPhysicalControls`, `showSwingMode`, `showRotationDirection` | `true` | Show these controls. |
 
 MQTT can also feed the humidity: see [Sensors & MQTT](advanced/sensors.md?id=mqtt).

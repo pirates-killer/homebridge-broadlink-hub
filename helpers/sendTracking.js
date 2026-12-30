@@ -10,11 +10,14 @@ const { AsyncLocalStorage } = require('async_hooks');
 
 const storage = new AsyncLocalStorage();
 
-/** Run fn and resolve { sent, failed, missing }: codes sent, not confirmed, and not in the config. */
+/**
+ * Run fn and resolve { sent, failed, missing, result }: codes sent, not confirmed, and not in the
+ * config. A result of false means it wasn't carried out (a newer action replaced it).
+ */
 const trackSends = (fn) => {
   const record = { sent: 0, failed: 0, missing: 0 };
   return storage.run(record, async () => {
-    await fn();
+    record.result = await fn();
     return record;
   });
 };
@@ -33,4 +36,7 @@ const noteMissing = () => {
   if (record) {record.missing += 1;}
 };
 
-module.exports = { trackSends, noteSend, noteMissing };
+/** Run fn outside the action that started it: it deals with failed codes itself. */
+const untracked = (fn) => storage.exit(fn);
+
+module.exports = { trackSends, untracked, noteSend, noteMissing };
