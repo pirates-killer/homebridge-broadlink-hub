@@ -27,6 +27,8 @@ npm run test:e2e -- <storage-dir> --bench
 | `test/whatIfRandom.test.js` | Random options, taps, scenes, failing codes, outages and restarts against a simulated device; at the end Home must show what that device does. `WHAT_IF_SEED=5000 WHAT_IF_RUNS=300` tries others |
 | legacy suites | Accessory behaviour inherited from homebridge-broadlink-rm |
 
+On GitHub every push also goes through [Homebridge's own checks](https://github.com/homebridge/plugins/blob/latest/CHECKS.md) (`.github/workflows/homebridge-checks.yml`). They have to pass before a release: the plugin is certified, and each new version is checked again.
+
 The RM simulator (`test/sim/rmSimulator.js`) answers like a real RM over UDP and has knobs for failure modes: `dropNext` (request lost), `muteNext` (reply lost after executing), `replyDelay`, `reboot()` (session lost → −7), `locked`, `dropHellos`, `learnDelay` / `frequencyDelay` (simulated button presses), `sensor`. Run it standalone with `node test/sim/rmSimulator.js 47123`.
 
 `test:e2e` boots real Homebridge with the `config.json` in `<storage-dir>` against the RM simulator. The config's first `hosts` entry must point at `127.0.0.1:<port>`, and the bridge should be bound to `lo`. It drives switches, fan, AC, lock (including a code the RM doesn't confirm) and TV over HAP, power-cycles the simulated RM, fails on any Homebridge/HAP warning, and with `--bench` prints tap-to-code latency.
